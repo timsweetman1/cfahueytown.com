@@ -1,0 +1,3 @@
+.round-info,.round-receipt{background:#e5f2ed;color:#133e35;border-radius:14px;padding:1rem;margin:0 0 1rem;overflow-wrap:anywhere}
+.round-receipt p{margin:.5rem 0}.round-receipt details{margin:1rem 0}
+@media print{body:has(.round-receipt) :is(header,aside,button,.headlinks){display:none!important}body:has(.round-receipt) .layout{display:block} .round-receipt details>*{display:block}}

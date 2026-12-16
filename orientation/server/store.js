@@ -1,6 +1,7 @@
 import pg from 'pg';
 import {readFile} from 'node:fs/promises';
 const schema = await readFile(new URL('./schema.sql',import.meta.url),'utf8');
+const cycles = await readFile(new URL('./cycles.sql',import.meta.url),'utf8');
 let pool;
 let initialized;
 export async function database() {
@@ -12,11 +13,13 @@ export async function database() {
   return pool;
 }
 export async function initialize(db) {
-  const check=await db.query("SELECT to_regclass('orientation.mail_delivery') AS installed");
+  const check=await db.query("SELECT to_regclass('orientation.recertifications') AS installed");
   if(check.rows[0].installed) return;
   await transaction(db,async client=>{
     await client.query("SELECT pg_advisory_xact_lock(61723091)");
-    await client.query(schema);
+    const existing=await client.query("SELECT to_regclass('orientation.mail_delivery') AS installed");
+    if(!existing.rows[0].installed)await client.query(schema);
+    await client.query(cycles);
   });
 }
 export async function transaction(db,fn) {

@@ -1,10 +1,11 @@
+import {currentCycle,evidence} from './cycles.js';
 import {readFileSync} from 'node:fs';
 import {digest,requireValue} from './accounts.js';
 import {transaction} from './store.js';
 export const config=JSON.parse(readFileSync(new URL('./release.json',import.meta.url),'utf8'));
 export const version='2026-11-16.1';
 export const total=61;
-export const baseline=async(db,email)=>Number((await db.query('SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE email=$1 AND version=$2 AND passed',[email,version])).rows[0].pos);
+export const baseline=async(db,email,key=version)=>Number((await db.query('SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE email=$1 AND version=$2 AND passed',[email,key])).rows[0].pos);
 export async function released(db){return !!(await db.query('SELECT 1 FROM orientation.release WHERE version=$1',[version])).rows.length}
 export async function importFile(db,token,name,bytes){
   requireValue(typeof token==='string'&&digest(token)===config.importHash&&Date.now()<Date.parse(config.expires),403,'Import authorization expired.');
@@ -62,27 +63,26 @@ export async function progress(db,email,input){
     requireValue(['A','B','C'].includes(input.answer),400,'Choose an answer.');response=input.answer;
   }
   return transaction(db,async client=>{
-    await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 FOR UPDATE',[email]);
-    const current=await baseline(client,email);
+    const locked=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active FOR UPDATE',[email]);
+    requireValue(locked.rowCount,401,'Sign in again to continue.');
+    const {cycleKey}=await currentCycle(client,email,version);
+    requireValue((input.cycleKey??version)===cycleKey,409,'Your assignment changed. Reopen orientation.');
+    const current=await baseline(client,email,cycleKey);
     requireValue(input.step<=current,409,'Complete the previous step first.');
-    const previous=await client.query('SELECT step,passed FROM orientation.activity WHERE email=$1 AND version=$2 AND request_id=$3',[email,version,input.id]);
+    const previous=await client.query('SELECT step,passed FROM orientation.activity WHERE email=$1 AND version=$2 AND request_id=$3',[email,cycleKey,input.id]);
     if(previous.rows.length){
       requireValue(previous.rows[0].step===input.step,409,'Refresh the course and retry.');
-      return {next:current,passed:previous.rows[0].passed,explanation};
+      return {next:current,passed:previous.rows[0].passed,explanation,
+        signoff:current===total?await evidence(client,email,cycleKey,total):null};
     }
-    if(input.step<current)return {next:current,passed:true,explanation};
-    await client.query('INSERT INTO orientation.activity(email,version,request_id,step,passed,response) VALUES($1,$2,$3,$4,$5,$6)',[email,version,input.id,input.step,passed,response]);
+    if(input.step<current)return {next:current,passed:true,explanation,
+      signoff:current===total?await evidence(client,email,cycleKey,total):null};
+    await client.query('INSERT INTO orientation.activity(email,version,request_id,step,passed,response) VALUES($1,$2,$3,$4,$5,$6)',[email,cycleKey,input.id,input.step,passed,response]);
     if(step.kind==='finish'){
       await client.query(`INSERT INTO orientation.completion_alerts(id,email,version,completed_at)
-        VALUES ($1,$2,$3,now()) ON CONFLICT (email,version) DO NOTHING`,[input.id,email,version]);
+        VALUES ($1,$2,$3,now()) ON CONFLICT (email,version) DO NOTHING`,[input.id,email,cycleKey]);
     }
-    return {next:current+Number(passed),passed,explanation};
+    return {next:current+Number(passed),passed,explanation,
+      signoff:step.kind==='finish'?await evidence(client,email,cycleKey,total):null};
   });
-}
-export async function roster(db){
-  return (await db.query(`SELECT a.email,a.active,a.manager,a.password_hash IS NOT NULL AS enrolled,
-    coalesce(max(p.step+1) FILTER (WHERE p.passed),0) AS progress,count(*) FILTER (WHERE NOT p.passed) AS retries,
-    max(p.at) AS updated, i.sent_at AS email_sent, i.requested_at AS email_requested,
-    a.invite_expires FROM orientation.accounts a LEFT JOIN orientation.invitation_emails i ON i.email=a.email LEFT JOIN orientation.activity p ON a.email=p.email AND p.version=$1
-    GROUP BY a.email,i.sent_at,i.requested_at ORDER BY a.created_at DESC`,[version])).rows;
 }

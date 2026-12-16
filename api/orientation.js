@@ -1,7 +1,9 @@
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
 import {database} from '../orientation/server/store.js';
 import {account,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
-import {baseline,config,course,fetchBytes,importFile,progress,released,roster,total} from '../orientation/server/course.js';
+import {people} from '../orientation/server/people.js';
+import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
+import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
@@ -11,7 +13,7 @@ export async function handle(req,res,getDb=database){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',manage:'POST',import:'POST',alerts:'POST'};
+    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST'};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
     if(method==='POST'){
       const host=req.headers.host;
@@ -49,9 +51,14 @@ export async function handle(req,res,getDb=database){
     const user=await account(db,token);
     if(op==='state')return send(res,200,{user});
     requireValue(user,401,'Sign in to continue.');
-    if(op==='roster'||op==='manage'){
+    if(op==='roster'||op==='manage'||op==='people'){
       requireValue(user.manager,403,'Manager sign-in required.');
-      if(op==='roster')return send(res,200,{rows:await roster(db),total});
+      if(op==='roster')return send(res,200,{rows:await roster(db,version,total),total});
+      if(op==='people'){
+        if(input.action==='history')return send(res,200,await history(db,input,version,total));
+        if(input.action==='recertify')return send(res,200,await recertify(db,user,input,{version,total,config}));
+        return send(res,200,await people(db,user,input,config));
+      }
       // Only individual mailbox addresses can be grant targets.
       requireValue(!/[,;<>\s]/.test(normalize(input.email)),400,'Enter one learner email address.');
       const job=await manage(db,input,config);
@@ -59,7 +66,10 @@ export async function handle(req,res,getDb=database){
     }
     if(op==='course'){
       const result=await course(db);
-      return send(res,200,{...result.public,initial:await baseline(db,user.email),owner:user.manager});
+      const round=await currentCycle(db,user.email,version);
+      const initial=await baseline(db,user.email,round.cycleKey);
+      const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
+      return send(res,200,{...result.public,...round,version,initial,signoff,owner:user.manager});
     }
     if(op==='progress')return send(res,200,await progress(db,user.email,input));
     const file=req.query.file;
