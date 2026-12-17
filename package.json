@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node orientation/scripts/build.mjs",
     "test": "node --test orientation/tests/*.test.mjs",
-    "privacy-scan": "node scripts/privacy-scan.mjs"
+    "privacy-scan": "node scripts/privacy-scan.mjs",
+    "db:migrate": "node orientation/scripts/db-migrate.mjs"
   },
   "dependencies": {
     "pg": "8.23.0"

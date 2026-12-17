@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto';
-import {transaction} from './store.js';
-import {digest,requireValue} from './accounts.js';
+import {transaction} from './transaction.js';
+import {digest,requireValue} from './values.js';
 
 // Fingerprint of the random key held by the restaurant's private mail worker.
 const workerFingerprint='199d5d48c01049dbe62e5d682ff7ed32f95b664626297c491fe650ca86431e1a';

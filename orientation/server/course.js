@@ -1,11 +1,14 @@
 import {currentCycle,evidence} from './cycles.js';
 import {readFileSync} from 'node:fs';
-import {digest,requireValue} from './accounts.js';
-import {transaction} from './store.js';
+import {hasPeople,ownedBy} from './persons.js';
+import {transaction} from './transaction.js';
+import {digest,requireValue} from './values.js';
 export const config=JSON.parse(readFileSync(new URL('./release.json',import.meta.url),'utf8'));
 export const version='2026-11-16.1';
 export const total=61;
-export const baseline=async(db,email,key=version)=>Number((await db.query('SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE email=$1 AND version=$2 AND passed',[email,key])).rows[0].pos);
+export const baseline=async(db,email,key=version)=>Number((await db.query(
+  `SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE ${ownedBy(await hasPeople(db),'email','$1')} AND version=$2 AND passed`,
+  [email,key])).rows[0].pos);
 export async function released(db){return !!(await db.query('SELECT 1 FROM orientation.release WHERE version=$1',[version])).rows.length}
 export async function importFile(db,token,name,bytes){
   requireValue(typeof token==='string'&&digest(token)===config.importHash&&Date.now()<Date.parse(config.expires),403,'Import authorization expired.');
@@ -69,7 +72,8 @@ export async function progress(db,email,input){
     requireValue((input.cycleKey??version)===cycleKey,409,'Your assignment changed. Reopen orientation.');
     const current=await baseline(client,email,cycleKey);
     requireValue(input.step<=current,409,'Complete the previous step first.');
-    const previous=await client.query('SELECT step,passed FROM orientation.activity WHERE email=$1 AND version=$2 AND request_id=$3',[email,cycleKey,input.id]);
+    const previous=await client.query(`SELECT step,passed FROM orientation.activity
+      WHERE ${ownedBy(await hasPeople(client),'email','$1')} AND version=$2 AND request_id=$3`,[email,cycleKey,input.id]);
     if(previous.rows.length){
       requireValue(previous.rows[0].step===input.step,409,'Refresh the course and retry.');
       return {next:current,passed:previous.rows[0].passed,explanation,

@@ -1,19 +1,29 @@
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
 import {database} from '../orientation/server/store.js';
 import {account,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
+import {accessOf,legacyAccess,requireCapability} from '../orientation/server/access.js';
+import {hasPeople} from '../orientation/server/persons.js';
+import {grants} from '../orientation/server/grants.js';
+import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
+const managerOnly='Manager sign-in required.';
+// Until `npm run db:migrate` adds grants, access comes from the manager flag as before.
+async function accessFor(db,user){
+  if(!user)return null;
+  return await hasPeople(db)?accessOf(db,user.email):legacyAccess(user.manager);
+}
 export async function handle(req,res,getDb=database){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST'};
+    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST'};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
     if(method==='POST'){
       const host=req.headers.host;
@@ -49,10 +59,23 @@ export async function handle(req,res,getDb=database){
       return send(res,200,{ok:true});
     }
     const user=await account(db,token);
-    if(op==='state')return send(res,200,{user});
-    requireValue(user,401,'Sign in to continue.');
+    const access=await accessFor(db,user);
+    // A learner's state names no staff route and carries no staff counts.
+    if(op==='state')return send(res,200,{user:access&&{email:user.email,manager:access.capabilities.has('roster.read'),
+      capabilities:[...access.capabilities].sort(),home:access.home}});
+    requireValue(access,401,'Sign in to continue.');
+    if(op==='grants'){
+      requireCapability(access,'grants.staff','You do not have access to change this.');
+      return send(res,200,await grants(db,user,input));
+    }
+    if(op==='identity'){
+      requireCapability(access,'identity.update','Only an owner can change someone\'s sign-in address.');
+      return send(res,200,await identity(db,user,input,config));
+    }
     if(op==='roster'||op==='manage'||op==='people'){
-      requireValue(user.manager,403,'Manager sign-in required.');
+      const reads=op==='roster'||input.action==='history';
+      requireCapability(access,reads?'roster.read':'roster.write',managerOnly);
+      requireValue(user.manager,403,managerOnly);
       if(op==='roster')return send(res,200,{rows:await roster(db,version,total),total});
       if(op==='people'){
         if(input.action==='history')return send(res,200,await history(db,input,version,total));
@@ -61,7 +84,7 @@ export async function handle(req,res,getDb=database){
       }
       // Only individual mailbox addresses can be grant targets.
       requireValue(!/[,;<>\s]/.test(normalize(input.email)),400,'Enter one learner email address.');
-      const job=await manage(db,input,config);
+      const job=await manage(db,user,input,config);
       return send(res,200,job.id?await dispatchInvitation(db,job):job);
     }
     if(op==='course'){
@@ -69,7 +92,7 @@ export async function handle(req,res,getDb=database){
       const round=await currentCycle(db,user.email,version);
       const initial=await baseline(db,user.email,round.cycleKey);
       const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
-      return send(res,200,{...result.public,...round,version,initial,signoff,owner:user.manager});
+      return send(res,200,{...result.public,...round,version,initial,signoff,owner:access.capabilities.has('roster.read')});
     }
     if(op==='progress')return send(res,200,await progress(db,user.email,input));
     const file=req.query.file;
@@ -89,7 +112,9 @@ export async function handle(req,res,getDb=database){
     res.setHeader('Content-Length',bytes.length);return res.status(200).end(bytes);
   } catch(error) {
     if(!error.status)console.error('Orientation request failed',error.code||error.name);
-    return send(res,error.status||503,{error:error.status?error.message:'Orientation is temporarily unavailable. Please try again shortly.'});
+    // A stale write (409) also says what is there now, so the client can keep the draft.
+    return send(res,error.status||503,{error:error.status?error.message:'Orientation is temporarily unavailable. Please try again shortly.',
+      ...(error.status&&error.detail)});
   }
 }
 export default handle;

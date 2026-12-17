@@ -28,6 +28,9 @@ jobs:
       ORIENTATION_TEST_POSTGRES_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The regression suite loads df4f00b's handler from history to compare against.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
