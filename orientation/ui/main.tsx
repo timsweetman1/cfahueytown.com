@@ -53,6 +53,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    openSession().catch(e=>setError(e.message));
  },[]);
  async function signOut(){
+  Object.keys(sessionStorage).filter(key=>key.startsWith('orientation-player-')).forEach(key=>sessionStorage.removeItem(key));
   setData(null);setUser(undefined);sessionStorage.removeItem('orientation-setup');sessionStorage.removeItem('orientation-open-course');
   try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(start)}
   catch(e){setError((e as Error).message)}
