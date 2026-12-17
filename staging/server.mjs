@@ -128,7 +128,7 @@ export function createStagingServer({getDb,publicDir=join(checkout,'public'),sto
   async function api(req,res,url,query){
     const body=['POST','PUT','PATCH'].includes(req.method)?await readBody(req):undefined;
     await handle({method:req.method,query,headers:handlerHeaders(req.headers,{encrypted:!!req.socket.encrypted,publicOrigin}),body,socket:req.socket},
-      vercelResponse(res),getDb);
+      vercelResponse(res),getDb,async()=>store);
   }
   async function route(req,res){
     const url=new URL(req.url,'http://staging.invalid');

@@ -9,6 +9,9 @@ import {people} from '../orientation/server/people.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
+import {pinnedVersion,versionedCourse,versionedProgress} from '../orientation/server/course-versions.js';
+import {versionedMedia} from '../orientation/server/media.js';
+import {mediaStore} from '../orientation/server/media-store.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
@@ -18,7 +21,8 @@ async function accessFor(db,user){
   if(!user)return null;
   return await hasPeople(db)?accessOf(db,user.email):legacyAccess(user.manager);
 }
-export async function handle(req,res,getDb=database){
+// `getStore` returns the private media store, or null where none is configured.
+export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Vary','Cookie');
@@ -99,6 +103,16 @@ export async function handle(req,res,getDb=database){
       requireValue(!/[,;<>\s]/.test(normalize(input.email)),400,'Enter one learner email address.');
       const job=await manage(db,user,input,config);
       return send(res,200,job.id?await dispatchInvitation(db,job):job);
+    }
+    // A learner pinned to a newer version takes it; everyone else takes 2026-11-16.1 exactly as before.
+    const pin=['course','progress','media'].includes(op)?await pinnedVersion(db,user.email):null;
+    if(op==='course'&&pin)return send(res,200,{...await versionedCourse(db,user.email,pin),owner:access.capabilities.has('roster.read')});
+    if(op==='progress'&&pin)return send(res,200,await versionedProgress(db,user.email,pin,input));
+    if(op==='media'&&req.query.version!==undefined){
+      const media=await versionedMedia(db,user.email,pin,req.query,await getStore());
+      if(media.json)return send(res,200,media.json);
+      res.setHeader('Content-Type',media.type);res.setHeader('Content-Length',media.bytes.length);
+      return res.status(200).end(media.bytes);
     }
     if(op==='course'){
       const result=await course(db);
