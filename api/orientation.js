@@ -8,6 +8,7 @@ import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
+import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
@@ -23,7 +24,9 @@ export async function handle(req,res,getDb=database){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST'};
+    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',
+      // Outside a staging run these ops do not exist, and answer like any unknown op.
+      ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
     if(method==='POST'){
       const host=req.headers.host;
@@ -45,6 +48,12 @@ export async function handle(req,res,getDb=database){
       await importFile(db,input.token,input.name,Buffer.from(input.bytes,'base64'));
       return send(res,200,{ok:true});
     }
+    // Before any session check, so a staging op on a non-staging database answers like no op at all.
+    if(Object.hasOwn(stagingOps,op))await requireStaging(db);
+    if(op==='stagingLogin'){
+      res.setHeader('Set-Cookie',cookie(await stagingLogin(db,input)));
+      return send(res,200,{ok:true});
+    }
     if(op==='login'||op==='activate'){
       const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-real-ip']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
       await limit(db,'ip:'+ip,100);
@@ -64,6 +73,10 @@ export async function handle(req,res,getDb=database){
     if(op==='state')return send(res,200,{user:access&&{email:user.email,manager:access.capabilities.has('roster.read'),
       capabilities:[...access.capabilities].sort(),home:access.home}});
     requireValue(access,401,'Sign in to continue.');
+    if(op==='sink'){
+      requireCapability(access,'roster.read',managerOnly);
+      return send(res,200,await sinkEntries(db));
+    }
     if(op==='grants'){
       requireCapability(access,'grants.staff','You do not have access to change this.');
       return send(res,200,await grants(db,user,input));
