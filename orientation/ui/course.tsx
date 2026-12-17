@@ -38,7 +38,7 @@ export default function Course({email,steps,names,ack,initial,owner,onLogout,cyc
    }catch{message("Your progress could not be saved. Check your connection and try again.");}finally{setBusy(false);}
  }
  const module=step?.module??5;
- return <><header><div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div><div className="headlinks">{owner&&<a href="/orientation/records">Learner records</a>}<button className="text-button" onClick={onLogout}>Sign out</button></div></header>
+ return <><header><div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div><div className="headlinks">{owner&&<a href="/orientation/records">Learner records</a>}<button className="text-button" onClick={onLogout}>Not you? Switch account</button></div></header>
  <main className="layout"><aside><div className="asidehead"><p className="eyebrow">Team member orientation</p><h2>{repeat?'Recertification · '+cycle:'Your first shift'}</h2><div className="progress"><i style={{width:percent+"%"}}/></div><small>{percent}% complete</small></div><nav aria-label="Course sections">{names.map((n,i)=><button key={n} disabled={busy||starts[i]>cursor} aria-current={i===module?"step":undefined} onClick={()=>go(starts[i])}><span>{String(i+1).padStart(2,"0")}</span>{n}{cursor>=(starts[i+1]??steps.length)&&<em>✓</em>}</button>)}</nav></aside>
  <section className="lesson" aria-label="Course player">
  {stale&&<div className="round-info" role="alert">This assignment changed. <button onClick={()=>location.reload()}>Reopen orientation</button></div>}

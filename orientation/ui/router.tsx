@@ -18,6 +18,9 @@ export function useRoute(){
   const [url,setUrl]=useState(()=>location.href);
   useEffect(()=>{
     const update=()=>setUrl(location.href);
+    const keyboard=()=>{document.documentElement.dataset.keyboard='true'};
+    const pointer=()=>{delete document.documentElement.dataset.keyboard};
+    document.addEventListener('keydown',keyboard);document.addEventListener('pointerdown',pointer);
     function click(event:MouseEvent){
       if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
       const link=(event.target as Element).closest<HTMLAnchorElement>('a[href]');
@@ -31,7 +34,7 @@ export function useRoute(){
     window.addEventListener('popstate',update);
     window.addEventListener('orientation:navigate',update);
     document.addEventListener('click',click);
-    return ()=>{window.removeEventListener('popstate',update);window.removeEventListener('orientation:navigate',update);document.removeEventListener('click',click)};
+    return ()=>{document.removeEventListener('keydown',keyboard);document.removeEventListener('pointerdown',pointer);window.removeEventListener('popstate',update);window.removeEventListener('orientation:navigate',update);document.removeEventListener('click',click)};
   },[]);
   useEffect(()=>{
     // Session requests and lazy chunks may finish after the route commits.
