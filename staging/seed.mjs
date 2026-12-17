@@ -8,6 +8,8 @@ import {transaction} from '../orientation/server/transaction.js';
 import {version} from '../orientation/server/course.js';
 import {ensureObjects,lessonFiles} from './media.mjs';
 import {stagingPeople,syntheticCourse} from './synthetic.mjs';
+import {assignVersion,writeVersion} from '../orientation/server/course-versions.js';
+import {ffmpegClips,syntheticVideoCourse,videoVersion} from './video-course.mjs';
 
 // Seeds serialize with each other, apart from the migration and course locks.
 const seedLock=61723094;
@@ -70,5 +72,34 @@ export async function seed(db,{store,clips=true,ffmpeg,log=()=>{}}={}){
     return {...await seedPeople(client),...await seedCourse(client)};
   });
   const objects=store?await ensureObjects(store,{clips,ffmpeg,log}):null;
-  return {...written,objects};
+  const video=store?await seedVideoCourse(db,store,{clips,ffmpeg,log}):null;
+  return {...written,objects,video};
+}
+
+// The synthetic video course, as a draft, with Maya pinned to it unless she is
+// already pinned to some version (a private course loaded into staging, say).
+// Clips are encoded once: when the version exists, nothing is regenerated, so
+// the manifest's clip hashes never change between runs.
+async function seedVideoCourse(db,store,{clips,ffmpeg,log}){
+  const exists=(await db.query('SELECT 1 FROM orientation.course_versions WHERE version=$1',[videoVersion])).rowCount;
+  let written=0,clipsWritten=0;
+  if(!exists){
+    if(!clips){log('Synthetic video course skipped: it needs clips.');return {written:0,clipsWritten:0,pinned:0}}
+    const encoder=await ffmpegClips({ffmpeg});
+    try{
+      // Shape first, with placeholder bytes, to learn which clips to encode.
+      await encoder.prepare(syntheticVideoCourse().clips.map(c=>[c.key,c.seconds]));
+      const course=syntheticVideoCourse({clipOf:encoder.clipOf});
+      for(const clip of course.clips){await store.put(clip.key,clip.bytes);clipsWritten++}
+      written=(await writeVersion(db,{manifest:course.manifest,files:course.files,reason:'Staging seed: synthetic video course'})).written;
+    }catch(error){
+      if(error.code!=='ENOENT')throw error;
+      log('ffmpeg is not installed, so the synthetic video course was skipped.');
+      return {written:0,clipsWritten:0,pinned:0};
+    }finally{await encoder.cleanup()}
+  }
+  const maya=(await db.query(`SELECT l.person_id,(SELECT count(*)::int FROM orientation.course_assignments a WHERE a.person_id=l.person_id) AS pins
+    FROM orientation.logins l WHERE l.email=$1 AND l.valid_until IS NULL`,[stagingPeople.find(p=>p.role==='learner').email])).rows[0];
+  const pinned=maya&&!maya.pins?(await assignVersion(db,{personId:maya.person_id,version:videoVersion,reason:'Staging seed'})).written:0;
+  return {written,clipsWritten,pinned};
 }
