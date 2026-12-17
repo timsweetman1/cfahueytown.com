@@ -80,6 +80,10 @@ test('captions are rebuilt from cue timing and must fit inside the clip',()=>{
   assert.equal(cueTrack([[0,'A'],[1.5,'B']],3).toString(),'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nA\n\n00:00:01.500 --> 00:00:03.000\nB\n\n');
   assert.throws(()=>cueTrack([[0,'A'],[5,'B']],3),{code:'ORIENTATION_SOURCE'});
   assert.equal(fastStart(mp4('x',false)),false);
+  // Media data that happens to contain the letters "moov" does not fool the check.
+  const tricky=Buffer.concat([Buffer.from([0,0,0,8]),Buffer.from('ftyp'),Buffer.from([0,0,0,12]),Buffer.from('mdatmoov'),box('moov')]);
+  assert.equal(fastStart(tricky),false);
+  assert.equal(fastStart(Buffer.concat([Buffer.from([0,0,0,8]),Buffer.from('ftyp'),box('moov'),box('free'),box('mdat')])),true);
 });
 
 test('the loader refuses a course folder inside the checkout',()=>{

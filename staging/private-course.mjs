@@ -16,10 +16,26 @@ const group=n=>n<9?'meet':n<16?'guest':n<27?'skills':n<36?'expectations':'finish
 const pad=n=>String(n).padStart(2,'0');
 
 function sourceError(message){const error=new Error('Private course source: '+message);error.code='ORIENTATION_SOURCE';return error}
+// Pure: the top-level box types of an MP4, in order. Walking the boxes (rather
+// than searching for the bytes "moov") cannot be fooled by media data that
+// happens to contain those four letters.
+export function topLevelBoxes(bytes){
+  const types=[];
+  for(let at=0;at+8<=bytes.length;){
+    let size=bytes.readUInt32BE(at);
+    const type=bytes.toString('latin1',at+4,at+8);
+    if(size===1){if(at+16>bytes.length)break;size=Number(bytes.readBigUInt64BE(at+8))}
+    else if(size===0)size=bytes.length-at;
+    if(size<8)break;
+    types.push(type);
+    at+=size;
+  }
+  return types;
+}
 // Pure: whether an MP4's index (moov) comes before its media data (mdat).
 export function fastStart(bytes){
-  const moov=bytes.indexOf('moov'),mdat=bytes.indexOf('mdat');
-  return bytes.subarray(4,8).toString('latin1')==='ftyp'&&moov>0&&mdat>0&&moov<mdat;
+  const boxes=topLevelBoxes(bytes),moov=boxes.indexOf('moov'),mdat=boxes.indexOf('mdat');
+  return boxes[0]==='ftyp'&&moov>0&&mdat>0&&moov<mdat;
 }
 const stamp=t=>{
   const ms=Math.round(t*1000),h=Math.floor(ms/3600000),m=Math.floor(ms/60000)%60,s=Math.floor(ms/1000)%60;
