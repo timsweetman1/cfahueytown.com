@@ -11,9 +11,18 @@ const wallTime=/^([01]\d|2[0-3]):[0-5]\d$/;
 const shiftLabel=/^[a-z0-9][a-z0-9-]{0,31}$/;
 const isoDate=/^\d{4}-\d{2}-\d{2}$/;
 
+// Pure: whether an ISO date names a real calendar day. Date.parse rolls
+// 2027-02-30 over into March and rejects month 13, so the date must parse and
+// read back unchanged.
+function realDate(value){
+  if(typeof value!=='string'||!isoDate.test(value))return false;
+  const ms=Date.parse(value+'T00:00:00Z');
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value;
+}
+
 // Pure: validates a shift request.
 export function shiftRequest({businessDate,label,start,end}){
-  requireValue(typeof businessDate==='string'&&isoDate.test(businessDate)&&!Number.isNaN(Date.parse(businessDate+'T00:00:00Z')),400,'Choose the shift\'s date.');
+  requireValue(realDate(businessDate),400,'Choose the shift\'s date.');
   requireValue(typeof label==='string'&&shiftLabel.test(label),400,'Name the shift with lower-case letters, digits and dashes.');
   requireValue(wallTime.test(start||'')&&wallTime.test(end||'')&&start!==end,400,'Choose a start and end time as HH:MM.');
   return {businessDate,label,start,end};
@@ -23,7 +32,10 @@ export function shiftRequest({businessDate,label,start,end}){
 // the start is on the next local day.
 const instants=`SELECT ($1::date + $2::time) AT TIME ZONE '${zone}' AS starts_at,
   ((CASE WHEN $3::time <= $2::time THEN $1::date + 1 ELSE $1::date END) + $3::time) AT TIME ZONE '${zone}' AS ends_at`;
-const columns=`id,business_date::text AS "businessDate",label,starts_at AS "startsAt",ends_at AS "endsAt"`;
+// Qualified with a table alias where the computed instants are joined in, so the
+// names never collide with `i.starts_at` and `i.ends_at`.
+const columnsOf=(t='')=>`${t}id,${t}business_date::text AS "businessDate",${t}label,${t}starts_at AS "startsAt",${t}ends_at AS "endsAt"`;
+const columns=columnsOf();
 
 // Idempotent: the same date, label and times give back the same shift. The same
 // date and label with other times is refused.
@@ -33,7 +45,7 @@ export async function ensureShift(client,input){
     SELECT $1::date,$4,i.starts_at,i.ends_at FROM (${instants}) i
     ON CONFLICT (business_date,label) DO NOTHING RETURNING ${columns}`,[s.businessDate,s.start,s.end,s.label]);
   if(made)return {shift:made,written:1};
-  const {rows:[existing]}=await client.query(`SELECT ${columns},(t.starts_at,t.ends_at)=(i.starts_at,i.ends_at) AS same
+  const {rows:[existing]}=await client.query(`SELECT ${columnsOf('t.')},(t.starts_at,t.ends_at)=(i.starts_at,i.ends_at) AS same
     FROM orientation.training_shifts t,(${instants}) i WHERE t.business_date=$1::date AND t.label=$4`,
     [s.businessDate,s.start,s.end,s.label]);
   requireValue(existing?.same,409,'That shift already exists on that date with different times.');
