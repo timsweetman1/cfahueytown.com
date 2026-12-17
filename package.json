@@ -12,13 +12,16 @@
     "staging:up": "node staging/up.mjs",
     "staging:migrate": "node staging/with-env.mjs migrate",
     "staging:seed": "node staging/with-env.mjs seed",
-    "staging:start": "node staging/with-env.mjs start"
+    "staging:start": "node staging/with-env.mjs start",
+    "budget": "node orientation/scripts/bundle-budget.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "pg": "8.23.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
+    "@playwright/test": "^1.66.0",
     "esbuild": "0.28.0",
     "react": "19.2.6",
     "react-dom": "19.2.6"
