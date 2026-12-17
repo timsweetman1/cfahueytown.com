@@ -89,15 +89,30 @@ function readBody(req){
 }
 
 // The handler checks POSTs against 'https://'+Host, as Vercel serves them. Here
-// the public address may arrive through the hosting proxy, or as plain http on
-// localhost. A browser's Origin that names this server's own address is passed on
-// in the form the handler expects; any other Origin is passed on unchanged and refused.
-export function handlerHeaders(headers,{encrypted=false}={}){
+// the page may be served as plain http on localhost, or through a hosting proxy
+// that rewrites Host to its own internal address. A browser's Origin that names
+// this server's own address, or the one public origin it was started with
+// (ORIENTATION_STAGING_PUBLIC_ORIGIN), is passed on in the form the handler
+// expects. Any other Origin is passed on unchanged, and the handler refuses it.
+export function handlerHeaders(headers,{encrypted=false,publicOrigin=null}={}){
+  if(publicOrigin&&headers.origin===publicOrigin){
+    const host=new URL(publicOrigin).host;
+    return {...headers,host,origin:'https://'+host};
+  }
   const host=String(headers['x-forwarded-host']||headers.host||'').split(',')[0].trim();
   const proto=String(headers['x-forwarded-proto']||(encrypted?'https':'http')).split(',')[0].trim();
   const out={...headers,host};
   if(headers.origin&&headers.origin===`${proto}://${host}`)out.origin='https://'+host;
   return out;
+}
+// Pure: an https origin with no path, or null when unset. Anything else is refused.
+export function parsePublicOrigin(value){
+  if(!value)return null;
+  let url;
+  try{url=new URL(value)}catch{url=null}
+  if(!url||url.protocol!=='https:'||url.origin!==value)
+    throw Object.assign(new Error('ORIENTATION_STAGING_PUBLIC_ORIGIN must be an https origin such as https://review.example.invalid, with no path.'),{code:'ORIENTATION_ENVIRONMENT'});
+  return url.origin;
 }
 
 // Vercel's response helpers, on a plain Node response.
@@ -107,12 +122,12 @@ function vercelResponse(res){
   return res;
 }
 
-export function createStagingServer({getDb,publicDir=join(checkout,'public'),store=null,workerKey=null,
+export function createStagingServer({getDb,publicDir=join(checkout,'public'),store=null,workerKey=null,publicOrigin=null,
   mailIntervalMs=3000,log=(...args)=>console.error(...args)}){
   const root=normalize(publicDir);
   async function api(req,res,url,query){
     const body=['POST','PUT','PATCH'].includes(req.method)?await readBody(req):undefined;
-    await handle({method:req.method,query,headers:handlerHeaders(req.headers,{encrypted:!!req.socket.encrypted}),body,socket:req.socket},
+    await handle({method:req.method,query,headers:handlerHeaders(req.headers,{encrypted:!!req.socket.encrypted,publicOrigin}),body,socket:req.socket},
       vercelResponse(res),getDb);
   }
   async function route(req,res){
@@ -199,6 +214,7 @@ async function serve(){
   const {localObjectStore}=await import('../orientation/server/object-store.js');
   const {database}=await import('../orientation/server/store.js');
   const workerKey=requireStagingEnvironment();
+  const publicOrigin=parsePublicOrigin(process.env.ORIENTATION_STAGING_PUBLIC_ORIGIN);
   const guard=blockOutbound();
   const db=await database();
   if(!await stagingMarked(db))throw Object.assign(new Error('This database is not marked staging. Run npm run staging:up.'),{code:'ORIENTATION_ENVIRONMENT'});
@@ -206,7 +222,7 @@ async function serve(){
   const store=objects?localObjectStore({root:requireOutsideCheckout(objects,'ORIENTATION_STAGING_OBJECTS'),
     signingKey:process.env.ORIENTATION_STAGING_SIGNING_KEY}):null;
   const port=Number(process.env.PORT||8787),host=process.env.HOST||'127.0.0.1';
-  const {server}=createStagingServer({getDb:database,store,workerKey});
+  const {server}=createStagingServer({getDb:database,store,workerKey,publicOrigin});
   server.listen(port,host,()=>console.log(`Staging is listening on http://${host==='0.0.0.0'?'localhost':host}:${port}/`));
   setInterval(()=>{if(guard.attempts.length)console.error(`Blocked ${guard.attempts.length} outbound connection attempt(s).`)},60000).unref();
 }

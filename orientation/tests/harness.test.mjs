@@ -9,7 +9,7 @@ import {migrate} from '../server/migrate.js';
 import {initialize} from '../server/store.js';
 import {localObjectStore,byteRange} from '../server/object-store.js';
 import {seed} from '../../staging/seed.mjs';
-import {createStagingServer,handlerHeaders,landingPage,requireStagingEnvironment} from '../../staging/server.mjs';
+import {createStagingServer,handlerHeaders,landingPage,parsePublicOrigin,requireStagingEnvironment} from '../../staging/server.mjs';
 import {blockOutbound,connectTarget} from '../../staging/network-guard.mjs';
 import {compileConfig,redirectFor,rewriteFor} from '../../staging/routes.mjs';
 import {stagingPeople,syntheticCourse} from '../../staging/synthetic.mjs';
@@ -263,6 +263,16 @@ test('the staging server applies vercel.json routes and passes only same-origin 
   assert.equal(local.origin,'https://localhost:8787');
   const foreign=handlerHeaders({host:'localhost:8787',origin:'http://other.example.invalid'});
   assert.equal(foreign.origin,'http://other.example.invalid');
+  // Behind a proxy that rewrites Host, only the one configured public origin is accepted.
+  const publicOrigin='https://review.example.invalid';
+  const rewritten=handlerHeaders({host:'8787-internal.example.invalid',origin:publicOrigin},{publicOrigin});
+  assert.deepEqual([rewritten.host,rewritten.origin],['review.example.invalid','https://review.example.invalid']);
+  const other=handlerHeaders({host:'8787-internal.example.invalid',origin:'https://other.example.invalid'},{publicOrigin});
+  assert.notEqual(other.origin,'https://'+other.host);
+  assert.equal(parsePublicOrigin(undefined),null);
+  assert.equal(parsePublicOrigin(publicOrigin),publicOrigin);
+  for(const bad of ['http://review.example.invalid','https://review.example.invalid/','https://review.example.invalid/x','review'])
+    assert.throws(()=>parsePublicOrigin(bad),{code:'ORIENTATION_ENVIRONMENT'});
   assert.match(landingPage([{email:'a@example.invalid',label:'<b>',name:'"x"'}]),/&lt;b&gt;.*&quot;x&quot;/s);
 });
 

@@ -48,8 +48,9 @@ The landing page at `/` lists the staging roles. Choosing one signs you in as th
 person and opens orientation. Signed out, every API call other than `state` answers 401.
 
 To expose staging beyond the machine, start it with `HOST=0.0.0.0` behind an authenticated
-proxy. The server trusts `X-Forwarded-Host` and `X-Forwarded-Proto` from that proxy to check
-that POSTs come from its own page.
+proxy, and set `ORIENTATION_STAGING_PUBLIC_ORIGIN` to the proxy's https origin. POSTs whose
+`Origin` is exactly that origin are accepted; the handler refuses every other cross-origin
+POST. Without it, the server falls back to `X-Forwarded-Host` and `X-Forwarded-Proto`.
 
 ## Seeded people
 
@@ -89,6 +90,7 @@ Optional, read by `staging:up` and `staging:start`:
 | `ORIENTATION_STAGING_PG_PORT` | `5433` (the socket's port number; no TCP listener) |
 | `PORT` | `8787` |
 | `HOST` | `127.0.0.1` |
+| `ORIENTATION_STAGING_PUBLIC_ORIGIN` | unset (the reviewer URL's https origin, when behind a proxy) |
 
 `ORIENTATION_WORKER_FINGERPRINT` is the one new name production could read. Unset, the
 restaurant's fingerprint applies exactly as before. A malformed value authorizes no worker.
