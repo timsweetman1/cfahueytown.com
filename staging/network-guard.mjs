@@ -5,8 +5,13 @@
 import dns from 'node:dns';
 import net from 'node:net';
 
+// 0.0.0.0 and :: are this machine's bind-all addresses: listen() resolves them,
+// and a connection to them reaches this machine only.
 const loopback=host=>host===undefined||host===null||host===''||host==='localhost'||
-  /^127\.\d+\.\d+\.\d+$/.test(host)||host==='::1'||host==='::ffff:127.0.0.1';
+  /^127\.\d+\.\d+\.\d+$/.test(host)||['::1','::ffff:127.0.0.1','0.0.0.0','::'].includes(host);
+// Resolving an IP literal is answered locally, so it never needs blocking; the
+// connection to it still goes through the connect check.
+const resolvesLocally=host=>loopback(host)||net.isIP(String(host))!==0;
 // Pure: where a Socket#connect call is headed. Node's own callers pass their
 // already-normalized arguments as a single array.
 export function connectTarget(args){
@@ -31,14 +36,14 @@ export function blockOutbound(){
     return this;
   };
   dns.lookup=function(host,...rest){
-    if(loopback(host))return lookup.call(this,host,...rest);
+    if(resolvesLocally(host))return lookup.call(this,host,...rest);
     attempts.push({kind:'dns',host:String(host)});
     const callback=rest.find(arg=>typeof arg==='function');
     process.nextTick(()=>callback?.(blocked()));
     return {};
   };
   dns.promises.lookup=async function(host,...rest){
-    if(loopback(host))return promisesLookup.call(this,host,...rest);
+    if(resolvesLocally(host))return promisesLookup.call(this,host,...rest);
     attempts.push({kind:'dns',host:String(host)});
     throw blocked();
   };

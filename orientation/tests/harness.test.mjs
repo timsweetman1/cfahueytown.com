@@ -145,6 +145,11 @@ test('the network guard blocks every outbound connection and still allows this m
   await new Promise(done=>local.listen(0,'127.0.0.1',done));
   t.after(()=>local.close());
   assert.equal(await (await fetch(`http://127.0.0.1:${local.address().port}/`)).text(),'ok');
+  // The reviewer URL's server binds every interface; the guard must still let it listen.
+  const wide=http.createServer((req,res)=>res.end('wide'));
+  await new Promise((done,fail)=>wide.once('error',fail).listen(0,'0.0.0.0',done));
+  t.after(()=>wide.close());
+  assert.equal(await (await fetch(`http://127.0.0.1:${wide.address().port}/`)).text(),'wide');
   assert.deepEqual(connectTarget([{path:'/tmp/run/.s.PGSQL.5433'}]),{path:'/tmp/run/.s.PGSQL.5433'});
 });
 
