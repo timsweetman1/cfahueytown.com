@@ -20,11 +20,20 @@ export async function freshPostgres(t,{mark=true}={}){
   await admin.end();
   const url=new URL(server);url.pathname='/'+name;
   const pool=new pg.Pool({connectionString:url.href,max:8});
+  // pool.end() resolves once each client has sent its goodbye, not once the
+  // server has closed the session. A force-drop in that gap kills a live
+  // backend, whose FATAL reaches the pool as an uncaught error. So wait for
+  // every socket to close, then drop without FORCE: a connection that is still
+  // open fails this cleanup by name instead of being killed silently.
+  const closed=[];
+  pool.on('connect',client=>closed.push(new Promise(resolve=>client.connection.once('end',resolve))));
   t.after(async()=>{
     await pool.end();
+    await Promise.all(closed);
     const cleanup=new pg.Client({connectionString:server});
     await cleanup.connect();
-    await cleanup.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    // `name` is this call's own random database; nothing else is ever dropped.
+    await cleanup.query(`DROP DATABASE IF EXISTS ${name}`);
     await cleanup.end();
   });
   if(mark)await markDisposable(pool);
