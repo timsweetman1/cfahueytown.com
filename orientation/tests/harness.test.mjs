@@ -95,8 +95,9 @@ for(const engine of ['pglite','postgres']){
     await seed(db,{store,clips:false});
     const before=await counts(db);
     const again=await seed(db,{store,clips:false});
-    assert.deepEqual({...again,objects:undefined},{accounts:0,grants:0,roles:0,files:0,release:0,objects:undefined});
+    assert.deepEqual({...again,objects:undefined,video:undefined},{accounts:0,grants:0,roles:0,files:0,release:0,objects:undefined,video:undefined});
     assert.deepEqual(again.objects,{captionsWritten:0,clipsWritten:0,clipsSkipped:true});
+    assert.deepEqual(again.video,{written:0,clipsWritten:0,pinned:0});
     assert.deepEqual(await counts(db),before);
   });
 }
