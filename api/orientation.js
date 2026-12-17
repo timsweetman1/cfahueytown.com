@@ -12,6 +12,7 @@ import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} fro
 import {pinnedVersion,versionedCourse,versionedProgress} from '../orientation/server/course-versions.js';
 import {versionedMedia} from '../orientation/server/media.js';
 import {mediaStore} from '../orientation/server/media-store.js';
+import {training,trainingOps} from '../orientation/server/training.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
@@ -28,7 +29,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',
+    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
       // Outside a staging run these ops do not exist, and answer like any unknown op.
       ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
@@ -77,6 +78,8 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     if(op==='state')return send(res,200,{user:access&&{email:user.email,manager:access.capabilities.has('roster.read'),
       capabilities:[...access.capabilities].sort(),home:access.home}});
     requireValue(access,401,'Sign in to continue.');
+    // Station training. GET ops read their parameters from the query string.
+    if(Object.hasOwn(trainingOps,op))return send(res,200,await training(db,user,access,op,method==='GET'?req.query:input));
     if(op==='sink'){
       requireCapability(access,'roster.read',managerOnly);
       return send(res,200,await sinkEntries(db));

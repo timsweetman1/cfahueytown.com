@@ -14,7 +14,10 @@ const number=id=>Number(id.slice(0,3));
 const added=ids.filter(id=>number(id)>2);
 const newTables=['environment','migrations','people','logins','grants','grant_revocations','commands',
   // D5: versioned courses.
-  'course_versions','course_version_status','course_files','course_assignments'];
+  'course_versions','course_version_status','course_files','course_assignments',
+  // D3: training records.
+  'training_sources','training_versions','training_publications','training_shifts','training_assignments',
+  'training_staff','training_staff_removals','training_observations','training_approvals','training_events'];
 const learners=['maya@example.invalid','alex@example.invalid','jo@example.invalid','quiet@example.invalid'];
 
 const ledger=async db=>(await db.query('SELECT id,recorded_only FROM orientation.migrations ORDER BY id')).rows;

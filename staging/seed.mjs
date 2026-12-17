@@ -10,6 +10,7 @@ import {ensureObjects,lessonFiles} from './media.mjs';
 import {stagingPeople,syntheticCourse} from './synthetic.mjs';
 import {assignVersion,writeVersion} from '../orientation/server/course-versions.js';
 import {ffmpegClips,syntheticVideoCourse,videoVersion} from './video-course.mjs';
+import {seedTraining} from './training-seed.mjs';
 
 // Seeds serialize with each other, apart from the migration and course locks.
 const seedLock=61723094;
@@ -63,13 +64,14 @@ async function seedCourse(client){
   return {files:written,release};
 }
 
-export async function seed(db,{store,clips=true,ffmpeg,log=()=>{}}={}){
+// `training:false` leaves the board unimported, for tests that import it themselves.
+export async function seed(db,{store,clips=true,ffmpeg,log=()=>{},training=true}={}){
   await requireDisposable(db);
   await requireMigrated(db);
   const written=await transaction(db,async client=>{
     await client.query(`SELECT pg_advisory_xact_lock(${seedLock})`);
     await client.query(stagingSchema);
-    return {...await seedPeople(client),...await seedCourse(client)};
+    return {...await seedPeople(client),...await seedCourse(client),training:training?await seedTraining(client):null};
   });
   const objects=store?await ensureObjects(store,{clips,ffmpeg,log}):null;
   const video=store?await seedVideoCourse(db,store,{clips,ffmpeg,log}):null;

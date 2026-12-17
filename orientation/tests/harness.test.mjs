@@ -67,6 +67,9 @@ for(const engine of ['pglite','postgres']){
     const result=await seed(db,{store,clips:false});
     assert.deepEqual({accounts:result.accounts,grants:result.grants,roles:result.roles,release:result.release},
       {accounts:7,grants:stagingPeople.filter(p=>p.grant).length,roles:7,release:1});
+    // D3: the synthetic board, published (11 lanes, 3 templates, 10 checklists and 11 stations; the
+    // restricted card and its 2 checklists stay drafts), and Maya's three assignments with four trainer places.
+    assert.deepEqual({...result.training,templates:result.training.templates>0},{templates:true,published:35,assignments:3,staff:4});
     assert.equal(result.files,2+42*2);
     assert.equal(result.objects.captionsWritten,42);
     const app=await listen(t,{getDb:async()=>db,store});
@@ -95,7 +98,8 @@ for(const engine of ['pglite','postgres']){
     await seed(db,{store,clips:false});
     const before=await counts(db);
     const again=await seed(db,{store,clips:false});
-    assert.deepEqual({...again,objects:undefined,video:undefined},{accounts:0,grants:0,roles:0,files:0,release:0,objects:undefined,video:undefined});
+    assert.deepEqual({...again,objects:undefined,video:undefined},{accounts:0,grants:0,roles:0,files:0,release:0,objects:undefined,video:undefined,
+      training:{templates:0,published:0,assignments:0,staff:0}});
     assert.deepEqual(again.objects,{captionsWritten:0,clipsWritten:0,clipsSkipped:true});
     assert.deepEqual(again.video,{written:0,clipsWritten:0,pinned:0});
     assert.deepEqual(await counts(db),before);
