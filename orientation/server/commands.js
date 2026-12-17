@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto';
 import {requireValue,validUuid} from './values.js';
 
-// Key order never changes what a request means.
-const canonical=value=>Array.isArray(value)?value.map(canonical)
+// Key order never changes what a request (or an imported template) means.
+export const canonical=value=>Array.isArray(value)?value.map(canonical)
   :value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]))
   :value;
 export const requestHash=(op,request)=>createHash('sha256').update(JSON.stringify([op,canonical(request)])).digest('hex');

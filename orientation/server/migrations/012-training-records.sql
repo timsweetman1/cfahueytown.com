@@ -119,7 +119,7 @@ CREATE TABLE orientation.training_observations (
   performer uuid NOT NULL REFERENCES orientation.people(person_id),
   observer uuid NOT NULL REFERENCES orientation.people(person_id),
   observed_at timestamptz NOT NULL CHECK (observed_at = date_trunc('milliseconds', observed_at)),
-  recorded_at timestamptz NOT NULL DEFAULT now(),
+  recorded_at timestamptz NOT NULL DEFAULT date_trunc('milliseconds', now()),
   level smallint NOT NULL CHECK (level IN (1, 2, 3)),
   seen text CHECK (length(seen) BETWEEN 1 AND 1000),
   to_repeat text CHECK (length(to_repeat) BETWEEN 1 AND 1000),

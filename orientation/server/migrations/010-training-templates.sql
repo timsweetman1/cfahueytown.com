@@ -11,10 +11,10 @@ CREATE TABLE orientation.training_sources (
   -- Restricted objects (the leadership track) are never assigned and never leave owner views.
   namespace text NOT NULL CHECK (namespace IN ('training','restricted')),
   -- Public slug for lanes and stations, fixed at first import so a rename keeps it.
-  -- Station keys are what station-scoped grants name.
+  -- Station keys are what station-scoped grants name, so they are unique across boards.
   key text CHECK (key ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (board, kind, key),
+  UNIQUE (kind, key),
   CHECK ((key IS NOT NULL) = (kind IN ('lane','station'))),
   CHECK (namespace = 'training' OR kind IN ('template','checklist')),
   CHECK (split_part(import_id, '_', 1) = CASE kind WHEN 'lane' THEN 'list' WHEN 'template' THEN 'card' ELSE kind END)
