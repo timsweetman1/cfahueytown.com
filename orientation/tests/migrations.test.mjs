@@ -12,7 +12,9 @@ const ids=migrations.map(m=>m.id);
 // Compare the three-digit prefix: '002-cycles' sorts after '002' as a string.
 const number=id=>Number(id.slice(0,3));
 const added=ids.filter(id=>number(id)>2);
-const newTables=['environment','migrations','people','logins','grants','grant_revocations','commands'];
+const newTables=['environment','migrations','people','logins','grants','grant_revocations','commands',
+  // D5: versioned courses.
+  'course_versions','course_version_status','course_files','course_assignments'];
 const learners=['maya@example.invalid','alex@example.invalid','jo@example.invalid','quiet@example.invalid'];
 
 const ledger=async db=>(await db.query('SELECT id,recorded_only FROM orientation.migrations ORDER BY id')).rows;
@@ -31,8 +33,9 @@ async function courses(db,tokens){
 test('the ledger lists the original files first, then numbered additive migrations',()=>{
   assert.deepEqual(ids.slice(0,2),['001-schema','002-cycles']);
   assert.deepEqual(added,[...added].sort());
-  // D1 owns 003-009.
-  assert(added.every(id=>number(id)>=3&&number(id)<=9));
+  // Ranges by deliverable, so parallel PRs never collide: D1 003-009, D3 010-019,
+  // D4 020-029, D5 030-039.
+  assert(added.every(id=>number(id)>=3&&number(id)<=39));
   for(const m of migrations.filter(m=>added.includes(m.id))){
     assert.doesNotMatch(m.sql,/\bDROP\s|\bTRUNCATE\s+(?:TABLE\s+)?orientation\.|\bALTER\s+TABLE\s+orientation\.(accounts|sessions|limits|files|release|activity|completion_alerts|invitation_emails|mail_delivery|recertifications)\b/i,
       m.id+' must not change a table that existed at df4f00b');
