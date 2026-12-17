@@ -2,7 +2,19 @@
   "name": "cfahueytown",
   "private": true,
   "type": "module",
-  "scripts": {"build": "node orientation/scripts/build.mjs"},
-  "dependencies": {"pg": "8.23.0"},
-  "devDependencies": {"esbuild": "0.28.0", "react": "19.2.6", "react-dom": "19.2.6"}
+  "scripts": {
+    "build": "node orientation/scripts/build.mjs",
+    "test": "node --test orientation/tests/*.test.mjs",
+    "privacy-scan": "node scripts/privacy-scan.mjs",
+    "db:migrate": "node orientation/scripts/db-migrate.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "esbuild": "0.28.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  }
 }

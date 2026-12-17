@@ -1,11 +1,11 @@
-import {createHash,randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
+import {randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
 import {promisify} from 'node:util';
-import {transaction} from './store.js';
+import {recheckOwner} from './access.js';
+import {transaction} from './transaction.js';
+import {digest,normalize,requireValue} from './values.js';
+export {digest,normalize,requireValue};
 const scrypt=promisify(derive);
-export const digest=value=>createHash('sha256').update(value).digest('hex');
 export const secret=()=>randomBytes(32).toString('base64url');
-export const normalize=value=>typeof value==='string'?value.trim().toLowerCase():'';
-export function requireValue(value,status,message){if(!value){const err=new Error(message);err.status=status;throw err}}
 const validEmail=e=>e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 function passwordOK(value){return typeof value==='string' && [...value].length>=12 && Buffer.byteLength(value)<=512}
 async function hash(password,salt) {
@@ -62,14 +62,20 @@ export async function activate(db,input,config) {
     return session(client,email);
   });
 }
-export async function manage(db,input,config) {
+export async function manage(db,actor,input,config) {
   const email=normalize(input.email),action=input.action;
   requireValue(validEmail(email),400,'Enter a valid learner email.');
   requireValue(!config.managers.some(m=>m.addressHash===digest(email)),403,'Manager accounts cannot be changed here.');
   requireValue(['invite','resend','reset','revoke'].includes(action),400,'Choose an invitation action.');
   return transaction(db,async client=>{
+    const people=await recheckOwner(client,actor);
     const emailInvite=input.delivery==='email'&&action!=='revoke';
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+    // An address released by a sign-in change still files its earlier holder's records.
+    if(people&&action!=='revoke'){
+      const released=await client.query('SELECT orientation.address_released($1) AS released',[email]);
+      requireValue(!released.rows[0].released,409,'This address moved to a new sign-in and cannot be given access again. Use a different address.');
+    }
     if(emailInvite&&action==='invite'){
       const pending=await client.query(`SELECT i.id FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
         WHERE i.email=$1 AND a.active AND a.password_hash IS NULL AND a.invite_expires>now()`,[email]);
