@@ -3,10 +3,19 @@ import {transaction} from './transaction.js';
 import {digest,requireValue} from './values.js';
 
 // Fingerprint of the random key held by the restaurant's private mail worker.
-const workerFingerprint='199d5d48c01049dbe62e5d682ff7ed32f95b664626297c491fe650ca86431e1a';
-export function authorizeNotifier(header){
+// ORIENTATION_WORKER_FINGERPRINT replaces it, so staging runs its own synthetic
+// worker key and never accepts the restaurant's. Unset, production is unchanged.
+const restaurantWorker='199d5d48c01049dbe62e5d682ff7ed32f95b664626297c491fe650ca86431e1a';
+export function workerFingerprint(env=process.env){
+  const configured=env.ORIENTATION_WORKER_FINGERPRINT;
+  if(configured===undefined||configured==='')return restaurantWorker;
+  // A malformed value authorizes nobody rather than falling back.
+  return /^[a-f0-9]{64}$/.test(configured)?configured:null;
+}
+export function authorizeNotifier(header,env=process.env){
   const token=typeof header==='string'&&/^Bearer ([a-f0-9-]{72})$/.exec(header)?.[1];
-  requireValue(token&&digest(token)===workerFingerprint,403,'Notification worker authorization required.');
+  const expected=workerFingerprint(env);
+  requireValue(token&&expected&&digest(token)===expected,403,'Notification worker authorization required.');
   return token;
 }
 export async function completionAlerts(db,input){

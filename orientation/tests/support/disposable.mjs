@@ -1,4 +1,4 @@
-import {markerTable} from '../../server/environment.js';
+import {markNewDatabase} from '../../server/environment.js';
 
 // In-memory PostgreSQL shaped like a pg.Pool. PGlite is one session, so every
 // "client" shares it: fine for sequential tests, useless for races (those run
@@ -19,13 +19,6 @@ export async function memoryDatabase(){
   return {pg,query,connect:async()=>({query,release(){}}),close:()=>pg.close()};
 }
 
-// Test-only. Marks a brand-new database as disposable so migrate and seed accept
-// it. It refuses any database that already holds orientation tables, so it can
-// never turn a real database into a "test" one.
-export async function markDisposable(db,kind='test'){
-  const {rows:[existing]}=await db.query(
-    "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='orientation' AND tablename<>'environment'");
-  if(existing.n)throw new Error('Refusing to mark a database that already has orientation tables.');
-  await db.query(markerTable+';');
-  await db.query('INSERT INTO orientation.environment(kind) VALUES ($1) ON CONFLICT (singleton) DO NOTHING',[kind]);
-}
+// Marks a brand-new database as disposable so migrate and seed accept it. It
+// refuses any database that already holds orientation tables.
+export const markDisposable=(db,kind='test')=>markNewDatabase(db,kind);

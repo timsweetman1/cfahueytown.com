@@ -24,6 +24,18 @@ CREATE TABLE IF NOT EXISTS orientation.environment (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   kind text NOT NULL, marked_at timestamptz NOT NULL DEFAULT now()
 )`;
+// Marks a brand-new database as disposable, for `staging:up` and test helpers.
+// It refuses any database that already holds orientation tables, so it can never
+// turn a real database into a staging or test one.
+export async function markNewDatabase(db,kind){
+  if(!['staging','test'].includes(kind))refuse('A new database is marked staging or test, nothing else.');
+  const {rows:[existing]}=await db.query(
+    "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='orientation' AND tablename<>'environment'");
+  if(existing.n)refuse('Refusing to mark a database that already has orientation tables.');
+  await db.query(markerTable+';');
+  await db.query('INSERT INTO orientation.environment(kind) VALUES ($1) ON CONFLICT (singleton) DO NOTHING',[kind]);
+  return requireDisposable(db);
+}
 export async function requireDisposable(db){
   const {rows:[table]}=await db.query("SELECT to_regclass('orientation.environment') IS NOT NULL AS marked");
   if(!table.marked)refuse('This database has no orientation.environment marker. Database tools only run on databases marked staging or test.');

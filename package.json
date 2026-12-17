@@ -6,7 +6,12 @@
     "build": "node orientation/scripts/build.mjs",
     "test": "node --test orientation/tests/*.test.mjs",
     "privacy-scan": "node scripts/privacy-scan.mjs",
-    "db:migrate": "node orientation/scripts/db-migrate.mjs"
+    "db:migrate": "node orientation/scripts/db-migrate.mjs",
+    "db:seed": "node orientation/scripts/db-seed.mjs",
+    "staging:up": "node staging/up.mjs",
+    "staging:migrate": "node staging/with-env.mjs migrate",
+    "staging:seed": "node staging/with-env.mjs seed",
+    "staging:start": "node staging/with-env.mjs start"
   },
   "dependencies": {
     "pg": "8.23.0"
