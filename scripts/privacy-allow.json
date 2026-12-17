@@ -1,0 +1,45 @@
+[
+  {
+    "sha256": "b6eb708af8dab7683afec4c8179f9c77ea4639b171e8d98f1bdac9fb83cbda20",
+    "paths": [
+      "index.html",
+      "public/index.html"
+    ],
+    "reason": "Published partnership contact link on the public homepage."
+  },
+  {
+    "sha256": "14c2d70acfc627e9737789dd6dde668a57d6ae0172083d159352b837837ff3fd",
+    "paths": [
+      "orientation/tests/people.test.mjs"
+    ],
+    "reason": "Deliberately malformed address in the CSV validation test."
+  },
+  {
+    "sha256": "15a8717ffa4f3d4ff3fc98af10a028e44990c856478514d4b87a5cacc544ea08",
+    "paths": [
+      "orientation/tests/people.test.mjs"
+    ],
+    "reason": "Deliberately malformed address in the CSV validation test."
+  },
+  {
+    "sha256": "ee2c1fe6e128fcf4934b0801300aef5826a2e9299a8582dcf51faa8676e4a2a2",
+    "paths": [
+      "orientation/tests/people.test.mjs"
+    ],
+    "reason": "Deliberately malformed address in the CSV validation test."
+  },
+  {
+    "sha256": "9133cb1f15d58f044c0d70ae9782f6fa54a5475c880b5f4d73c70886777a77a7",
+    "paths": [
+      "orientation/tests/people.test.mjs"
+    ],
+    "reason": "Deliberately malformed address in the CSV validation test."
+  },
+  {
+    "sha256": "fd5ebf0cf219932829ba825b8bb6c11e792c687621541c1d0d0f53d091ddd12b",
+    "paths": [
+      "orientation/tests/people.test.mjs"
+    ],
+    "reason": "Deliberately malformed address in the CSV validation test."
+  }
+]

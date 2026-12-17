@@ -1,11 +1,10 @@
-import {createHash,randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
+import {randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
 import {promisify} from 'node:util';
-import {transaction} from './store.js';
+import {transaction} from './transaction.js';
+import {digest,normalize,requireValue} from './values.js';
+export {digest,normalize,requireValue};
 const scrypt=promisify(derive);
-export const digest=value=>createHash('sha256').update(value).digest('hex');
 export const secret=()=>randomBytes(32).toString('base64url');
-export const normalize=value=>typeof value==='string'?value.trim().toLowerCase():'';
-export function requireValue(value,status,message){if(!value){const err=new Error(message);err.status=status;throw err}}
 const validEmail=e=>e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 function passwordOK(value){return typeof value==='string' && [...value].length>=12 && Buffer.byteLength(value)<=512}
 async function hash(password,salt) {
