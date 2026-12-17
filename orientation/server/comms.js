@@ -1,11 +1,12 @@
 // With-trainee messages and staff handoffs. Membership is always derived in SQL;
 // even a command replay must pass today's assignment access check first.
+import {enqueue} from './notifications.js';
 import {accessOf} from './access.js';
 import {command,updateAtRev} from './commands.js';
 import {transaction} from './transaction.js';
 import {requireValue,validUuid} from './values.js';
 
-export const commsOps={thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST'};
+export const commsOps={thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST',channels:'GET',channel:'GET',channelSend:'POST',channelRead:'POST'};
 const denied='You do not have access to this.',missing='Assignment not found.';
 const staff=actor=>actor.capabilities.has('training.observe')||actor.capabilities.has('training.lead');
 const uuid=value=>{requireValue(validUuid(value),400,'Choose a valid item.');return value.toLowerCase()};
@@ -38,6 +39,7 @@ async function send(client,actor,request){
   const {rows:[message]}=await client.query(`INSERT INTO orientation.thread_messages(thread_id,seq,author,body)
     VALUES ($1,$2,$3,$4) RETURNING id,thread_id AS "threadId",seq,author,body,sent_at AS "sentAt"`,
     [thread.id,thread.last_seq,actor.personId,request.body]);
+  await enqueue(client,'thread',message.id,actor.personId);
   return {message};
 }
 async function markRead(client,actor,request){
@@ -71,6 +73,7 @@ async function post(client,actor,request){
     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${handoffColumns}`,
     [request.assignmentId,request.kind,request.step,request.note,actor.personId,request.nextOwner,request.dueShift]);
   await client.query("INSERT INTO orientation.handoff_events(handoff_id,rev,actor,kind) VALUES ($1,0,$2,'post')",[handoff.id,actor.personId]);
+  await enqueue(client,'handoff',handoff.id,actor.personId);
   return {handoff};
 }
 async function acknowledge(client,actor,request){
@@ -93,7 +96,8 @@ export async function comms(db,user,op,input){
     const actor=await accessOf(client,user.email,{lock:write});
     requireValue(actor?.personId,403,denied);
     // Before parsing ids, actions or command ids: learners get only this error.
-    if(isHandoff)requireValue(staff(actor),403,denied);
+    if(isHandoff||op.startsWith('channel'))requireValue(staff(actor),403,denied);
+    if(op.startsWith('channel'))return channels(client,actor,op,input,write);
     if(op==='inbox'){
       const {rows:threads}=await client.query(`SELECT ${threadColumns},m.body AS preview FROM orientation.threads t
         LEFT JOIN orientation.thread_reads r ON r.thread_id=t.id AND r.person_id=$1
@@ -124,5 +128,56 @@ export async function comms(db,user,op,input){
       }else{request={assignmentId,handoffId:uuid(input.handoffId),expectedRev:input.expectedRev};run=acknowledge}
     }
     return command(client,{personId:actor.personId,commandId:input.commandId,op:commandOp,request},()=>run(client,actor,request));
+  });
+}
+
+// Channels are materialized from published stations and existing shifts. Their
+// membership is derived, never copied from an assignment or a browser session.
+async function channels(client,actor,op,input,write){
+  const columns=`c.id,c.kind,c.station,c.shift_id AS "shiftId",c.last_seq AS "lastSeq",
+    c.last_seq AS "expectedRev",coalesce(r.last_seq,0) AS "readRev",c.last_seq-coalesce(r.last_seq,0) AS unread`;
+  if(op==='channels'){
+    await client.query(`INSERT INTO orientation.channels(kind,station)
+      SELECT 'station',p.import_id FROM orientation.training_published p JOIN orientation.training_sources s USING (import_id)
+      WHERE s.kind='station' AND s.namespace='training' AND NOT p.retired
+        AND orientation.channel_member($1,p.import_id) ON CONFLICT DO NOTHING`,[actor.personId]);
+    await client.query(`INSERT INTO orientation.channels(kind,shift_id) SELECT 'shift',id FROM orientation.training_shifts
+      WHERE orientation.channel_member($1,NULL) ON CONFLICT DO NOTHING`,[actor.personId]);
+    const {rows}=await client.query(`SELECT ${columns},m.body AS preview FROM orientation.channels c
+      LEFT JOIN orientation.channel_reads r ON r.channel_id=c.id AND r.person_id=$1
+      LEFT JOIN orientation.channel_messages m ON m.channel_id=c.id AND m.seq=c.last_seq
+      WHERE orientation.channel_member($1,c.station) ORDER BY c.created_at,c.id`,[actor.personId]);
+    return {channels:rows,unread:rows.reduce((n,c)=>n+c.unread,0)};
+  }
+  requireValue(validUuid(input.channelId),404,'Channel not found.');
+  const channelId=input.channelId.toLowerCase();
+  await client.query(`SELECT id FROM orientation.channels WHERE id=$1 FOR ${write?'UPDATE':'SHARE'}`,[channelId]);
+  const {rows:[channel]}=await client.query(`SELECT ${columns} FROM orientation.channels c
+    LEFT JOIN orientation.channel_reads r ON r.channel_id=c.id AND r.person_id=$1
+    WHERE c.id=$2 AND orientation.channel_member($1,c.station)`,[actor.personId,channelId]);
+  requireValue(channel,404,'Channel not found.');
+  if(op==='channel')return {channel,messages:(await client.query(`SELECT id,seq,author,body,sent_at AS "sentAt"
+    FROM orientation.channel_messages WHERE channel_id=$1 ORDER BY seq`,[channelId])).rows,unread:channel.unread};
+  const request=op==='channelSend'?{channelId,body:plain(input.body),expectedRev:input.expectedRev}
+    :{channelId,lastSeq:input.lastSeq,expectedRev:input.expectedRev};
+  return command(client,{personId:actor.personId,commandId:input.commandId,op,request},async()=>{
+    if(op==='channelSend'){
+      const counter=await updateAtRev(request.expectedRev,rev=>client.query(`UPDATE orientation.channels SET last_seq=last_seq+1
+        WHERE id=$1 AND last_seq=$2 RETURNING last_seq`,[channelId,rev]),async()=>({expectedRev:channel.lastSeq}));
+      const {rows:[message]}=await client.query(`INSERT INTO orientation.channel_messages(channel_id,seq,author,body)
+        VALUES ($1,$2,$3,$4) RETURNING id,channel_id AS "channelId",seq,author,body,sent_at AS "sentAt"`,
+        [channelId,counter.last_seq,actor.personId,request.body]);
+      await enqueue(client,'channel',message.id,actor.personId);
+      return {message};
+    }
+    const marker=await updateAtRev(request.expectedRev,async rev=>{
+      if(rev!==channel.readRev)return {rowCount:0,rows:[]};
+      requireValue(Number.isInteger(request.lastSeq)&&request.lastSeq>=rev&&request.lastSeq<=channel.lastSeq,400,'Choose a message already in this channel.');
+      if(request.lastSeq===rev)return {rowCount:1,rows:[{lastSeq:rev}]};
+      return client.query(`INSERT INTO orientation.channel_reads(person_id,channel_id,last_seq) VALUES ($1,$2,$3)
+        ON CONFLICT (person_id,channel_id) DO UPDATE SET last_seq=excluded.last_seq,read_at=now()
+        RETURNING last_seq AS "lastSeq"`,[actor.personId,channelId,request.lastSeq]);
+    },async()=>({lastSeq:channel.readRev}));
+    return {read:{channelId,lastSeq:marker.lastSeq,expectedRev:marker.lastSeq,unread:channel.lastSeq-marker.lastSeq}};
   });
 }

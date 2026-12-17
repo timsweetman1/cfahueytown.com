@@ -41,7 +41,8 @@ async function cards(client,personId,{staffOnly=false}={}){
 }
 export async function assignmentFor(client,personId,id,lock){
   if(!validUuid(id))return null;
-  const {rows:[row]}=await client.query(`SELECT ${cardColumns} FROM ${cardFrom} WHERE a.id=$2${lock?` FOR ${lock} OF a`:''}`,[personId,id]);
+  if(lock)await client.query(`SELECT id FROM orientation.training_assignments WHERE id=$1 FOR ${lock}`,[id]);
+  const {rows:[row]}=await client.query(`SELECT ${cardColumns} FROM ${cardFrom} WHERE a.id=$2`,[personId,id]);
   return row||null;
 }
 
@@ -198,10 +199,10 @@ async function observe(db,user,input){
   const request=observationRequest(input);
   return transaction(db,async client=>{
     const actor=await actorFor(client,user,['training.observe','training.lead']);
+    // Check before command replay, after any in-flight staffing change commits.
+    const row=await assignmentFor(client,actor.personId,request.assignmentId,'SHARE');
+    requireValue(row&&['staff','lead'].includes(row.view),404,notFound);
     return command(client,{personId:actor.personId,commandId:input.commandId,op:'observe',request},async()=>{
-      // Share-locked: observations run side by side, and wait for a sign-off or a staffing change.
-      const row=await assignmentFor(client,actor.personId,request.assignmentId,'SHARE');
-      requireValue(row&&['staff','lead'].includes(row.view),404,notFound);
       requireValue(!(await activeApproval(client,row.id)),409,'This station is signed off. Reopen it to record more.');
       requireValue(row.station_body.sections.some(s=>s.steps.some(step=>step.key===request.step)),400,'That step is not on this station.');
       const observedAt=request.observedAt||new Date().toISOString();
@@ -238,9 +239,9 @@ async function move(db,user,input){
   const request={assignmentId:assignmentId(input),stage:input.stage,position:input.position??null,expectedRev:input.expectedRev};
   return transaction(db,async client=>{
     const actor=await actorFor(client,user,['training.observe','training.lead']);
+    const row=await assignmentFor(client,actor.personId,request.assignmentId,'UPDATE');
+    requireValue(row&&['staff','lead'].includes(row.view),404,notFound);
     return command(client,{personId:actor.personId,commandId:input.commandId,op:'move',request},async()=>{
-      const row=await assignmentFor(client,actor.personId,request.assignmentId,'UPDATE');
-      requireValue(row&&['staff','lead'].includes(row.view),404,notFound);
       const {rows:[lane]}=await client.query(`SELECT p.body,src.board FROM orientation.training_published p
         JOIN orientation.training_sources src USING (import_id) WHERE p.import_id=$1 AND src.kind='lane' AND NOT p.retired`,[request.stage]);
       requireValue(lane&&lane.board===row.board,400,'Choose a lane on this board.');
