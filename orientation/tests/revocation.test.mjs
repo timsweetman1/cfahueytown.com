@@ -29,8 +29,25 @@ test('B08: signed-in trainer withdrawal and substitute apply on the next request
   const channelMarker={channelId:channel.id,lastSeq:1,expectedRev:0,commandId:randomUUID()};
   assert.equal((await write(db,tokens.alex,'channelRead',channelMarker)).status,200);
   assert.equal((await read(db,tokens.sam,'assignment',{id:assignmentId})).status,404);
+  const priorSync=await read(db,tokens.alex,'sync');
+  assert.equal(priorSync.status,200);
   assert.equal((await write(db,tokens.riley,'assign',{action:'unstaff',assignmentId,personId:people.alex,reason:'Synthetic withdrawal'})).status,200);
   assert.equal((await write(db,tokens.riley,'assign',{action:'staff',assignmentId,personId:people.sam})).status,200);
+  for(const query of [{},{cursor:priorSync.body.cursor}]){
+    const withdrawn=await read(db,tokens.alex,'sync',query);
+    assert.equal(withdrawn.status,200);
+    assert.ok(withdrawn.body.changes.every(c=>c.assignmentId!==assignmentId));
+  }
+  // xmin is cluster-wide, so parallel test databases can delay this window.
+  let replacement,cursor;
+  for(let i=0;i<800;i++){
+    replacement=await read(db,tokens.sam,'sync',cursor?{cursor}:{});
+    assert.equal(replacement.status,200);
+    if(replacement.body.changes.some(c=>c.assignmentId===assignmentId&&c.audience==='handoff'))break;
+    cursor=replacement.body.cursor;
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.ok(replacement.body.changes.some(c=>c.assignmentId===assignmentId&&c.audience==='handoff'));
   for(const op of ['thread','handoffs'])assert.equal((await read(db,tokens.alex,op,{assignmentId})).status,404);
   for(const [op,input] of [['threadSend',message],['threadRead',marker],['handoff',handoff],['handoff',ack],['observe',observation],['move',move]]){
     assert.equal((await write(db,tokens.alex,op,input)).status,404,op+' replay');
@@ -55,6 +72,9 @@ test('B08: signed-in trainer withdrawal and substitute apply on the next request
   assert.equal((await read(db,tokens.alex,'channel',{channelId:channel.id})).status,200);
   const grant=(await db.query("SELECT id FROM orientation.active_grants WHERE person_id=$1 AND role='trainer'",[people.alex])).rows[0];
   assert.equal((await write(db,tokens.owner,'grants',{action:'revoke',grantId:grant.id,reason:'Synthetic role withdrawal'})).status,200);
+  const revoked=await read(db,tokens.alex,'sync');
+  assert.equal(revoked.status,200);
+  assert.deepEqual(revoked.body.changes,[]);
   for(const op of ['channels','channel'])assert.deepEqual((await read(db,tokens.alex,op,{channelId:channel.id})).body,{error:'You do not have access to this.'});
   for(const [op,input] of [['channelSend',channelMessage],['channelRead',channelMarker]]){
     const result=await write(db,tokens.alex,op,input);

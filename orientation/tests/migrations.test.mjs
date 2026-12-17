@@ -20,7 +20,7 @@ const newTables=['environment','migrations','people','logins','grants','grant_re
   'training_staff','training_staff_removals','training_observations','training_approvals','training_events',
   // D4: handoffs, With-trainee threads, staff channels, notifications and the sync log.
   'handoffs','handoff_events','shared_steps','threads','thread_messages','thread_reads',
-  'channels','channel_messages','channel_reads','notification_jobs','digest_subscriptions','changes'];
+  'channels','channel_messages','channel_reads','notification_jobs','digest_subscriptions','changes','sync_key'];
 const learners=['maya@example.invalid','alex@example.invalid','jo@example.invalid','quiet@example.invalid'];
 
 const ledger=async db=>(await db.query('SELECT id,recorded_only FROM orientation.migrations ORDER BY id')).rows;

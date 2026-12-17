@@ -1,12 +1,13 @@
 // With-trainee messages and staff handoffs. Membership is always derived in SQL;
 // even a command replay must pass today's assignment access check first.
+import {createHmac,timingSafeEqual} from 'node:crypto';
 import {enqueue} from './notifications.js';
 import {accessOf} from './access.js';
 import {command,updateAtRev} from './commands.js';
 import {transaction} from './transaction.js';
 import {requireValue,validUuid} from './values.js';
 
-export const commsOps={thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST',channels:'GET',channel:'GET',channelSend:'POST',channelRead:'POST'};
+export const commsOps={sync:'GET',thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST',channels:'GET',channel:'GET',channelSend:'POST',channelRead:'POST'};
 const denied='You do not have access to this.',missing='Assignment not found.';
 const staff=actor=>actor.capabilities.has('training.observe')||actor.capabilities.has('training.lead');
 const uuid=value=>{requireValue(validUuid(value),400,'Choose a valid item.');return value.toLowerCase()};
@@ -95,6 +96,7 @@ export async function comms(db,user,op,input){
     const write=commsOps[op]==='POST',isHandoff=op==='handoff'||op==='handoffs';
     const actor=await accessOf(client,user.email,{lock:write});
     requireValue(actor?.personId,403,denied);
+    if(op==='sync')return sync(client,actor,input.cursor);
     // Before parsing ids, actions or command ids: learners get only this error.
     if(isHandoff||op.startsWith('channel'))requireValue(staff(actor),403,denied);
     if(op.startsWith('channel'))return channels(client,actor,op,input,write);
@@ -129,6 +131,38 @@ export async function comms(db,user,op,input){
     }
     return command(client,{personId:actor.personId,commandId:input.commandId,op:commandOp,request},()=>run(client,actor,request));
   });
+}
+
+async function sync(client,actor,cursor){
+  const invalid='Invalid sync cursor.';
+  const {rows:[{key}]}=await client.query('SELECT key FROM orientation.sync_key WHERE singleton');
+  const sign=position=>createHmac('sha256',key).update(`sync:1:${actor.personId}:${position}`).digest('base64url');
+  let lower='0';
+  if(cursor!==undefined){
+    requireValue(typeof cursor==='string'&&cursor.length<=100,400,invalid);
+    const decoded=Buffer.from(cursor,'base64url').toString('utf8');
+    const match=/^1:([0-9]{1,20}):([A-Za-z0-9_-]{43})$/.exec(decoded);
+    requireValue(match&&Buffer.from(decoded).toString('base64url')===cursor,400,invalid);
+    lower=match[1];
+    requireValue(timingSafeEqual(Buffer.from(match[2]),Buffer.from(sign(lower))),400,invalid);
+  }
+  // xmin, not the largest id (or xmax): a later id can commit while an earlier
+  // writer is still open. No future commit can add rows below this boundary.
+  const {rows:[{upper}]}=await client.query('SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS upper');
+  requireValue(BigInt(lower)<=BigInt(upper),400,invalid);
+  const {rows:changes}=await client.query(`SELECT c.id,c.audience,c.assignment_id AS "assignmentId",c.container,c.at
+    FROM orientation.changes c
+    WHERE c.txid >= $2::xid8 AND c.txid < $3::xid8
+      AND (c.audience <> 'read' OR c.person_id=$1)
+      AND (
+        (c.assignment_id IS NOT NULL AND (
+          orientation.assignment_view($1,c.assignment_id) IN ('staff','lead')
+          OR (c.audience IN ('shared','progress','thread','read')
+            AND orientation.assignment_view($1,c.assignment_id)='self')))
+        OR (c.assignment_id IS NULL AND c.audience IN ('channel','read') AND EXISTS (
+          SELECT 1 FROM orientation.channels ch WHERE ch.id=c.container AND orientation.channel_member($1,ch.station)))
+      ) ORDER BY c.txid,c.id`,[actor.personId,lower,upper]);
+  return {changes,cursor:Buffer.from(`1:${upper}:${sign(upper)}`).toString('base64url')};
 }
 
 // Channels are materialized from published stations and existing shifts. Their
