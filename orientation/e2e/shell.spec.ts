@@ -13,6 +13,7 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await expect(page.locator('main h1')).toHaveText('Sign in to orientation');
   await expect(page.getByRole('img',{name:'Chick-fil-A',exact:true})).toBeInViewport();
   await expect(page.locator('main h1')).toBeFocused();
+  await expect(page.locator('main h1')).toHaveCSS('outline-style','none');
   const evidence=join(homedir(),'Work/od1/evidence/d6a');
   await mkdir(evidence,{recursive:true});
   await page.screenshot({path:join(evidence,`shell-${testInfo.project.name}.png`)});
@@ -47,5 +48,11 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();
   expect(await page.evaluate(()=>(window as any).__shellDocument)).toBe('same document');
+  await expect(heading).toHaveCSS('outline-style','none');
+  await page.getByRole('link',{name:'Learner records',exact:true}).focus();
+  await page.getByRole('link',{name:'Learner records',exact:true}).press('Enter');
+  await expect(heading).toHaveText('Learner records');
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS('outline-style','solid');
   expect(errors).toEqual([]);
 });

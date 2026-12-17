@@ -1,0 +1,30 @@
+import {test,expect} from '@playwright/test';
+import {activate,resume} from './learner-helpers';
+
+test('C05 switch account clears learner screens through history, refresh and reopening',async({page,context})=>{
+ await activate(page);
+ await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 1');
+ await page.goto('/orientation/lesson/1');
+ await page.getByRole('button',{name:'Not you? Switch account',exact:true}).click();
+ await expect(page.getByRole('heading',{level:1})).toHaveText('Sign in to orientation');
+ expect((await (await page.request.get('/orientation/service/state')).json()).user).toBeNull();
+ await page.goBack();
+ await expect(page.getByRole('heading',{level:1})).toHaveText('Sign in to orientation');
+ await expect(page.locator('body')).not.toContainText('maya@example.invalid');
+ await activate(page,'riley@example.invalid');
+ await page.goBack();
+ await expect(page.locator('.learner-identity')).toHaveText('riley@example.invalid');
+ await expect(page.locator('body')).not.toContainText('maya@example.invalid');
+ await page.reload();
+ await expect(page.locator('.learner-identity')).toHaveText('riley@example.invalid');
+ const response=await page.request.get('/orientation/start');
+ expect(response.headers()['cache-control']).toContain('no-store');
+ const url=page.url();await page.close();
+ const reopened=await context.newPage();await reopened.goto(url);
+ await expect(reopened.locator('.learner-identity')).toHaveText('riley@example.invalid');
+ await expect(reopened.locator('body')).not.toContainText('maya@example.invalid');
+ await expect(reopened.getByRole('heading',{level:1})).toHaveText('Welcome back');
+ await resume(reopened);
+ await expect(reopened.getByRole('heading',{level:1})).toHaveText('Synthetic opening film');
+});

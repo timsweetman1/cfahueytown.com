@@ -1,6 +1,7 @@
 import {useState,useEffect,lazy,Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
 import Course from './course';
+import VideoCourse from './video-course';
 import {navigate,useRoute} from './router';
 const Records=lazy(()=>import('./records'));
 const ImportCourse=lazy(()=>import('./import-course'));
@@ -24,7 +25,7 @@ function SignIn({onSignedIn}:{onSignedIn:()=>Promise<void>}){
   async function submit(e:React.FormEvent){e.preventDefault();setMessage('');
     if(token&&password!==confirm){setMessage('The passwords do not match.');return}
     setBusy(true);
-    try{await call(token?'activate':'login',{email,password,token});sessionStorage.removeItem('orientation-setup');await onSignedIn()}
+    try{await call(token?'activate':'login',{email,password,token});sessionStorage.removeItem('orientation-setup');if(token)sessionStorage.setItem('orientation-open-course','1');await onSignedIn()}
     catch(error){setMessage((error as Error).message);setBusy(false)}
   }
   return <><Header/><main className="account"><p className="eyebrow">Team member orientation</p><h1>{token?'Create your password':'Sign in to orientation'}</h1>
@@ -51,15 +52,24 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    if(activation){setUser(null);return}
    openSession().catch(e=>setError(e.message));
  },[]);
- async function signOut(){try{await call('logout',{});sessionStorage.removeItem('orientation-setup');location.assign(start)}catch(e){setError((e as Error).message)}}
+ async function signOut(){
+  setData(null);setUser(undefined);sessionStorage.removeItem('orientation-setup');sessionStorage.removeItem('orientation-open-course');
+  try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(start)}
+  catch(e){setError((e as Error).message)}
+ }
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <SignIn onSignedIn={openSession}/>;
  if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
- return data?<Course {...data} email={user?.email} onLogout={signOut}/>:<main className="account"><p>Opening orientation…</p></main>;
+ const Player=data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson')||data?.paused?VideoCourse:Course;
+ return data?<Player {...data} email={user?.email} onLogout={signOut}/>:<main className="account"><p>Opening orientation…</p></main>;
 }
 function Router(){
  const {key,route}=useRoute();
  return <Suspense fallback={<main className="account"><p>Opening orientation…</p></main>}><App key={key} route={route}/></Suspense>;
 }
+// Hide the outgoing DOM before any history snapshot; revalidate restored pages.
+window.addEventListener('pagehide',()=>{document.getElementById('app')!.replaceChildren()});
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
+window.addEventListener('storage',event=>{if(event.key==='orientation-signout'){document.getElementById('app')!.replaceChildren();location.replace(start)}});
 createRoot(document.getElementById('app')!).render(<Router/>);
