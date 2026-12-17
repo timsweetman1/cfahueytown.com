@@ -23,17 +23,14 @@ const stationPattern=/^station_[0-9a-f]{32}$/,lanePattern=/^list_[0-9a-f]{32}$/,
 // Assigning serializes per person and station; distinct from every other lock.
 const assignLock=61723096;
 
-// SQL: how person $1 sees assignment `a`. Nobody leads or trains their own.
-const view=`CASE WHEN a.person_id=$1 THEN 'self'
-  WHEN orientation.training_covers($1,'${leadRoles}'::text[],a.station) THEN 'lead'
-  WHEN EXISTS (SELECT 1 FROM orientation.training_current_staff cs WHERE cs.assignment_id=a.id AND cs.person_id=$1)
-    AND orientation.training_covers($1,'${staffRoles}'::text[],a.station) THEN 'staff' END`;
+// SQL: how person $1 sees assignment `a` (migration 025). Nobody leads or trains their own.
+const view='orientation.assignment_view($1,a.id)';
 const cardColumns=`a.id,a.person_id,a.station,a.version_id,a.cycle,a.stage,a.position,a.rev,a.assigned_at,
   v.version,v.body AS station_body,src.key AS station_key,src.board,orientation.person_name(a.person_id) AS person_name,${view} AS view`;
 const cardFrom=`orientation.training_assignments a JOIN orientation.training_versions v ON v.id=a.version_id
   JOIN orientation.training_sources src ON src.import_id=a.station`;
 
-const isStaff=access=>access.capabilities.has('training.observe')||access.capabilities.has('training.lead');
+export const isStaff=access=>access.capabilities.has('training.observe')||access.capabilities.has('training.lead');
 function requireStaff(access){requireValue(isStaff(access),403,noAccess)}
 
 async function cards(client,personId,{staffOnly=false}={}){
@@ -41,7 +38,7 @@ async function cards(client,personId,{staffOnly=false}={}){
     ${staffOnly?"AND c.view<>'self'":''} ORDER BY c.stage NULLS LAST,c.position,c.assigned_at,c.id`,[personId]);
   return rows;
 }
-async function assignmentFor(client,personId,id,lock){
+export async function assignmentFor(client,personId,id,lock){
   if(!validUuid(id))return null;
   const {rows:[row]}=await client.query(`SELECT ${cardColumns} FROM ${cardFrom} WHERE a.id=$2${lock?` FOR ${lock} OF a`:''}`,[personId,id]);
   return row||null;
@@ -134,7 +131,7 @@ async function assignment(db,access,query){
 
 // Inside the write transaction: the actor's access now, with their account and
 // grants share-locked until commit, so a revocation waits for this write.
-async function actorFor(client,user,capabilities){
+export async function actorFor(client,user,capabilities){
   const access=await accessOf(client,user.email,{lock:true});
   requireValue(access&&capabilities.some(c=>access.capabilities.has(c)),403,noAccess);
   return access;
