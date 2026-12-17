@@ -149,7 +149,8 @@ export const schemaFile=name=>readFile(new URL('../../server/'+name,import.meta.
 // Drives the real handler the way Vercel does, with a same-origin browser's headers.
 const host='staging.example.invalid';
 // `handler` defaults to this build's; the regression suite also passes df4f00b's.
-export async function call(db,op,{body,token,method=body===undefined?'GET':'POST',query={},headers={},handler=handle}={}){
+// `store` is the private media store the handler signs clip links from (D5).
+export async function call(db,op,{body,token,method=body===undefined?'GET':'POST',query={},headers={},handler=handle,store=null}={}){
   const sent={host,...headers};
   if(method==='POST'){sent.origin??='https://'+host;sent['content-type']??='application/json';}
   if(token)sent.cookie='__Host-hueytown-orientation='+token;
@@ -159,8 +160,8 @@ export async function call(db,op,{body,token,method=body===undefined?'GET':'POST
     json(data){this.body=JSON.parse(JSON.stringify(data));return this},
     end(bytes){this.bytes=bytes;return this}};
   await handler({method,query:{...query,op},headers:sent,body:body===undefined?undefined:JSON.stringify(body),
-    socket:{remoteAddress:'192.0.2.1'}},res,async()=>db);
-  return {status:res.statusCode,body:res.body,headers:res.headers};
+    socket:{remoteAddress:'192.0.2.1'}},res,async()=>db,async()=>store);
+  return {status:res.statusCode,body:res.body,headers:res.headers,bytes:res.bytes};
 }
 export async function signIn(db,email){
   const token=randomBytes(32).toString('base64url');
