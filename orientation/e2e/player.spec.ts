@@ -39,6 +39,7 @@ test('film sound, hold, chapters, keyboard, captions and transcript',async({page
  await page.getByRole('button',{name:'Continue',exact:true}).click();await expect(v).toHaveJSProperty('muted',false);
  await expect(page.getByText('Tap for sound',{exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Not you? Switch account',exact:true}).click();
+ await expect(page.getByRole('heading',{level:1})).toHaveText('Sign in to orientation');
  expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('orientation-player-')))).toEqual([]);
 });
 test('reload resumes two seconds back and rejected play shows poster',async({page})=>{
