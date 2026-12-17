@@ -1,36 +1,13 @@
-// B06 on real Postgres 16 with several connections. A holder connection locks
-// the assignment row first, so the competing requests are all queued inside
-// Postgres at the same moment, then released together. Everything is synthetic.
+// B06 on real Postgres 16 with several connections. `released` locks the
+// assignment row first, so the competing requests are all queued inside
+// Postgres at the same moment, then lets them go together. Everything is synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {ids} from '../../staging/synthetic-board.mjs';
 import {postgresSkip} from './support/postgres.mjs';
-import {count,observe,read,revOf,steps,trainingDatabase,write} from './support/training.mjs';
+import {count,observe,read,released,revOf,steps,trainingDatabase,write} from './support/training.mjs';
 
-// Waits until `n` sessions in this database are waiting on a lock.
-async function waiting(db,n){
-  for(let i=0;i<400;i++){
-    const {rows:[row]}=await db.query(`SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE datname=current_database() AND wait_event_type='Lock'`);
-    if(row.n>=n)return;
-    await new Promise(resolve=>setTimeout(resolve,25));
-  }
-  throw new Error(`Expected ${n} sessions to be waiting on a lock.`);
-}
-// Runs `requests` while a holder has the assignment locked, and releases them together.
-async function released(db,assignmentId,queued,requests){
-  // Released here, not in t.after: the pool's own cleanup waits for every client.
-  const holder=await db.connect();
-  try{
-    await holder.query('BEGIN');
-    await holder.query('SELECT 1 FROM orientation.training_assignments WHERE id=$1 FOR UPDATE',[assignmentId]);
-    const pending=requests.map(request=>request());
-    await waiting(db,queued);
-    await holder.query('COMMIT');
-    return await Promise.all(pending);
-  }finally{holder.release()}
-}
 const minuteAgo=()=>new Date(Date.now()-60_000).toISOString();
 
 test('two trainers observing at once both persist exactly once, and a retried send stores nothing more (B06)',{skip:postgresSkip},async t=>{

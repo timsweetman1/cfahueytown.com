@@ -55,3 +55,28 @@ export async function revOf(db,assignmentId){
 }
 export const count=async(db,table,where='true',params=[])=>
   (await db.query(`SELECT count(*)::int AS n FROM orientation.${table} WHERE ${where}`,params)).rows[0].n;
+
+// Postgres 16 only. Runs `requests` while a holder connection has the assignment
+// row locked, waits until `queued` sessions are blocked behind it inside
+// Postgres, then releases them together.
+async function waiting(db,n){
+  for(let i=0;i<400;i++){
+    const {rows:[row]}=await db.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname=current_database() AND wait_event_type='Lock'`);
+    if(row.n>=n)return;
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  throw new Error(`Expected ${n} sessions to be waiting on a lock.`);
+}
+export async function released(db,assignmentId,queued,requests){
+  // Released here, not in t.after: the pool's own cleanup waits for every client.
+  const holder=await db.connect();
+  try{
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM orientation.training_assignments WHERE id=$1 FOR UPDATE',[assignmentId]);
+    const pending=requests.map(request=>request());
+    await waiting(db,queued);
+    await holder.query('COMMIT');
+    return await Promise.all(pending);
+  }finally{holder.release()}
+}
