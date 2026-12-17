@@ -5,6 +5,7 @@
 // whose scope covers the station. That rule lives in SQL (`view` below), so a
 // trainer who is not on an assignment gets 404 and no data. Writes check it
 // again inside their transaction, after locking the actor's grants.
+import {comms,commsOps} from './comms.js';
 import {accessOf,requireCapability} from './access.js';
 import {command,updateAtRev} from './commands.js';
 import {ensureShift,nextShift,shiftsAt} from './shifts.js';
@@ -13,7 +14,7 @@ import {cardLanes,levelNames,progress,visibleLanes} from './training-rules.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
-export const trainingOps={today:'GET',board:'GET',assignment:'GET',observe:'POST',move:'POST',approve:'POST',
+export const trainingOps={...commsOps,today:'GET',board:'GET',assignment:'GET',observe:'POST',move:'POST',approve:'POST',
   reopen:'POST',assign:'POST',shift:'POST',templates:'POST'};
 
 const leadRoles='{shift_leader,owner}',staffRoles='{trainer,shift_leader,owner}';
@@ -383,6 +384,7 @@ async function templates(db,user,input){
 
 // The training ops. `access` was read for this request; writes read it again, locked.
 export async function training(db,user,access,op,input){
+  if(Object.hasOwn(commsOps,op))return comms(db,user,op,input);
   requireValue(access.personId,503,'Training is not set up yet.');
   if(op==='today')return today(db,access);
   if(op==='board')return board(db,access);
