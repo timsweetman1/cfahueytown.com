@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {migrate} from '../server/migrate.js';
-import {authorizeNotifier,workerFingerprint} from '../server/alerts.js';
+import {authorizeNotifier,invitationMail,workerFingerprint} from '../server/alerts.js';
 import {recordSink,redactLink} from '../server/staging.js';
 import {seed} from '../../staging/seed.mjs';
 import {deliverPending,inviteLink} from '../../staging/mail-sink.mjs';
@@ -61,12 +61,45 @@ test('an invite lands in the sink once, with its setup token redacted and the re
   assert.deepEqual(guard.attempts,[]);
 });
 
+test('A05: a failed delivery stays queued, retries once and activates only on redemption',async t=>{
+  const {db,guard}=await staging(t);
+  const owner=await signIn(db,'owner@example.invalid'),email='retry@example.invalid';
+  const pending=async()=>(await invitationMail(db,{action:'listInvitations'},workerKey)).ids;
+  const state=async()=>(await db.query(`SELECT i.sent_at IS NOT NULL AS sent,
+    a.password_hash IS NOT NULL AS activated,s.outcome,s.id AS sink
+    FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
+    LEFT JOIN staging.mail_sink s ON s.job_id=i.id::text WHERE i.email=$1`,[email])).rows;
+  const queued=await call(db,'manage',{token:owner,body:{action:'invite',email,delivery:'email'}});
+  assert.equal(queued.body.status,'queued');
+  const jobs=await pending();
+  assert.equal(jobs.length,1);
+  assert.deepEqual(await state(),[{sent:false,activated:false,outcome:null,sink:null}]);
+
+  const failure=new Error('Synthetic delivery failure');
+  await assert.rejects(deliverPending(db,{workerKey,env,onDelivery(){throw failure}}),failure);
+  const [{sink}]=await state();
+  assert.ok(sink);
+  assert.deepEqual(await state(),[{sent:false,activated:false,outcome:'failed',sink}]);
+  assert.deepEqual(await pending(),jobs);
+
+  let setup;
+  const retry=()=>deliverPending(db,{workerKey,env,onDelivery({link}){setup=link.split('#invite=')[1]}});
+  assert.equal(await retry(),1);
+  assert.equal(await retry(),0);
+  assert.deepEqual(await pending(),[]);
+  assert.deepEqual(await state(),[{sent:true,activated:false,outcome:'delivered',sink}]);
+  assert.ok(setup&&!JSON.stringify(await sinkRows(db)).includes(setup));
+  const activation=await call(db,'activate',{body:{email,token:setup,password:randomUUID()}});
+  assert.equal(activation.status,200);
+  assert.deepEqual(await state(),[{sent:true,activated:true,outcome:'delivered',sink}]);
+  assert.deepEqual(guard.attempts,[]);
+});
+
 test('the redacted invite still activates: the sink hides the token, not the invitation',async t=>{
   const {db}=await staging(t);
   const owner=await signIn(db,'owner@example.invalid');
   await call(db,'manage',{token:owner,body:{action:'invite',email:'activate.me@example.invalid',delivery:'email'}});
   // Capture the token the way the real worker would receive it, before the sink redacts it.
-  const {invitationMail}=await import('../server/alerts.js');
   const {ids:[id]}=await invitationMail(db,{action:'listInvitations'},workerKey);
   const {invitation}=await invitationMail(db,{action:'prepareInvitation',id},workerKey);
   assert.match(redactLink(inviteLink(invitation.token)),/#invite=\[redacted\]$/);

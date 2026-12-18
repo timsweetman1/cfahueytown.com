@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {assignVersion,setVersionStatus,writeVersion} from '../server/course-versions.js';
+import {evidence} from '../server/cycles.js';
 import {syntheticVideoCourse} from '../../staging/video-course.mjs';
 import {call,courseVersion,legacyDatabase,legacyTables,signIn,snapshot} from './support/fixtures.mjs';
 import {personOf,videoDatabase,videoVersion} from './support/video.mjs';
@@ -95,10 +96,39 @@ test('a finished video course gives one dated receipt, and a double finish recor
   const [a,b]=[await call(db,'progress',{token,body:finish}),await call(db,'progress',{token,body:finish})];
   assert.equal(a.status,200);
   assert.deepEqual(b.body,a.body);
-  assert.ok(a.body.signoff.receipt);
-  const alerts=(await db.query('SELECT count(*)::int AS n FROM orientation.completion_alerts WHERE email=$1 AND version=$2',[alex,videoVersion])).rows[0].n;
-  assert.equal(alerts,1);
-  assert.deepEqual((await call(db,'course',{token,store})).body.signoff,a.body.signoff);
+  const {signoff}=a.body;
+  assert.equal(signoff.receipt,finish.id);
+  assert.ok(Date.parse(signoff.completed_at));
+  assert.deepEqual(signoff.acknowledgments,course.manifest.acknowledgments);
+  const pinned=(await call(db,'course',{token,store})).body;
+  assert.deepEqual([pinned.version,pinned.cycle,pinned.cycleKey],[course.manifest.version,1,videoVersion]);
+  assert.deepEqual(pinned.signoff,signoff);
+  const receipts=await db.query(`SELECT request_id,version FROM orientation.activity
+    WHERE email=$1 AND step=$2 AND passed`,[alex,finish.step]);
+  assert.deepEqual(receipts.rows,[{request_id:finish.id,version:pinned.cycleKey}]);
+  const jobs=await db.query('SELECT id,version,sent_at FROM orientation.completion_alerts WHERE email=$1',[alex]);
+  assert.deepEqual(jobs.rows,[{id:finish.id,version:pinned.cycleKey,sent_at:null}]);
+});
+
+test('A10: recertification rejects the old tab and preserves the prior receipt',async t=>{
+  const {db}=await legacyDatabase(t,{migrated:true});
+  const token=await signIn(db,maya),owner=await signIn(db,'owner@example.invalid');
+  const old=(await call(db,'course',{token})).body;
+  const receipt=()=>evidence(db,maya,old.cycleKey,old.steps.length);
+  const prior=await receipt();
+  assert.ok(prior.receipt);
+  assert.equal(old.signoff.receipt,prior.receipt);
+  const assigned=await call(db,'people',{token:owner,body:{action:'recertify',people:[{email:maya,cycleKey:old.cycleKey}]}});
+  assert.equal(assigned.body.assigned,1);
+  // Step zero would be valid on an empty cycle, so only the stale key should stop it.
+  const stale=await call(db,'progress',{token,body:{step:0,id:randomUUID(),cycleKey:old.cycleKey}});
+  assert.equal(stale.status,409);
+  assert.match(stale.body.error,/assignment changed/);
+  const next=(await call(db,'course',{token})).body;
+  assert.notEqual(next.cycleKey,old.cycleKey);
+  assert.deepEqual([next.version,next.cycle,next.initial,next.signoff],[old.version,old.cycle+1,0,null]);
+  assert.deepEqual((await db.query('SELECT step FROM orientation.activity WHERE email=$1 AND version=$2',[maya,next.cycleKey])).rows,[]);
+  assert.deepEqual(await receipt(),prior);
 });
 
 test('a version name can never collide with the original course or its rounds',async t=>{

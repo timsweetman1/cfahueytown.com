@@ -1,4 +1,4 @@
-// D03: bounded property checks over observation order, import permutations and
+// D03: bounded property checks over course progress, observations, imports and
 // role combinations. Each test prints its seed and bounds (see property.mjs).
 // They are finite checks over generated cases, not a proof. All data is synthetic.
 import test from 'node:test';
@@ -8,8 +8,50 @@ import {bodyHash,planImport} from '../server/template-plan.js';
 import {writePlan} from '../server/templates.js';
 import {ids,restrictedCanary,syntheticBoard,syntheticInventory} from '../../staging/synthetic-board.mjs';
 import {caseRandom,printBounds,propertySeed,where} from './support/property.mjs';
-import {signIn} from './support/fixtures.mjs';
+import {call,signIn} from './support/fixtures.mjs';
+import {personOf,videoDatabase,videoVersion} from './support/video.mjs';
+import {assignVersion,writeVersion} from '../server/course-versions.js';
+import {syntheticVideoCourse} from '../../staging/video-course.mjs';
 import {observe,read,revOf,steps,trainingDatabase,write} from './support/training.mjs';
+
+test('D03: interleaved course versions advance only on current, in-order passes',async t=>{
+  const {db,course}=await videoDatabase(t);
+  const email='alex@example.invalid',token=await signIn(db,email),personId=await personOf(db,email);
+  const versions=[videoVersion,'synthetic-video-2'],next=[0,0];
+  await writeVersion(db,{...syntheticVideoCourse({version:versions[1]}),reason:'Synthetic second pin'});
+  const {steps,acknowledgments}=course.manifest;
+  const label='course-progress',last=steps.length-1;
+  const order=caseRandom(propertySeed,label,0).shuffle(steps.flatMap(()=>[0,1]));
+  printBounds(t,label,{cases:order.length,versions:2,steps:steps.length,stalePerCase:1,replays:1,missesPerQuiz:1});
+  const send=body=>call(db,'progress',{token,body});
+  for(const [k,index] of order.entries()){
+    const r=caseRandom(propertySeed,label,k+1),at=where(label,k);
+    const cycleKey=versions[index],step=next[index];
+    await assignVersion(db,{personId,version:cycleKey,reason:'Synthetic switch'});
+    const attempt=pos=>({id:r.uuid(),cycleKey,step:pos,answer:steps[pos].answer,agreed:acknowledgments.map(()=>true)});
+    const rejected=[{...attempt(step),cycleKey:versions[1-index]}];
+    if(step<last)rejected.push(attempt(r.int(step+1,last)));
+    for(const body of r.shuffle(rejected))assert.equal((await send(body)).status,409,at);
+    if(steps[step].kind==='quiz'){
+      const miss=attempt(step);
+      miss.answer=(miss.answer+r.int(1,steps[step].choices.length-1))%steps[step].choices.length;
+      const wrong=await send(miss);
+      assert.deepEqual([wrong.status,wrong.body.passed,wrong.body.next],[200,false,step],at);
+    }
+    const saved=attempt(step),result=await send(saved);
+    next[index]++;
+    assert.deepEqual([result.status,result.body.passed,result.body.next],[200,true,next[index]],at);
+    assert.deepEqual((await send(saved)).body,result.body,at);
+    const resumed=(await call(db,'course',{token})).body;
+    assert.deepEqual([resumed.cycleKey,resumed.initial,!!resumed.signoff],[cycleKey,next[index],step===last],at);
+  }
+  for(const version of versions){
+    const {rows}=await db.query(`SELECT step,passed FROM orientation.activity
+      WHERE email=$1 AND version=$2 ORDER BY step,passed`,[email,version]);
+    const expected=steps.flatMap(({kind},step)=>kind==='quiz'?[{step,passed:false},{step,passed:true}]:[{step,passed:true}]);
+    assert.deepEqual(rows,expected,where(label,order.length-1));
+  }
+});
 
 const base=Date.parse('2027-01-04T15:00:00.000Z');
 const stepKey=r=>'step_'+r.uuid().replace(/-/g,'');
