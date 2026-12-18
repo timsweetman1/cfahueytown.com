@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 // The UI is TypeScript: bundle the pure module in memory so this runs on every supported Node.
 const {outputFiles:[out]}=await build({entryPoints:[fileURLToPath(new URL('../ui/reel-nav.ts',import.meta.url))],bundle:true,format:'esm',platform:'neutral',write:false});
-const {swipeDirection,previousClip,nextPosition,positionKey}=await import('data:text/javascript;base64,'+Buffer.from(out.text).toString('base64'));
+const {swipeDirection,previousClip,nextPosition,positionKey,pressKind,tapDirection,pressDirection}=await import('data:text/javascript;base64,'+Buffer.from(out.text).toString('base64'));
 
 test('a swipe is a long or quick mostly vertical drag; taps, holds and sideways drags are not',()=>{
   assert.equal(swipeDirection(0,-120,300),1,'long drag up is next');
@@ -15,6 +15,35 @@ test('a swipe is a long or quick mostly vertical drag; taps, holds and sideways 
   assert.equal(swipeDirection(0,0,900),0,'a hold is not a swipe');
   assert.equal(swipeDirection(120,-70,200),0,'mostly sideways is not a swipe');
   assert.equal(swipeDirection(0,-60,0),1,'a zero-length interval does not divide by zero');
+});
+
+test('a press is a tap when short and still, a hold when long and still, and a drag once it strays',()=>{
+  assert.equal(pressKind(0,80),'tap');
+  assert.equal(pressKind(10,250),'tap','the slop and the 250 ms limit are both inclusive');
+  assert.equal(pressKind(0,251),'hold');
+  assert.equal(pressKind(3,900),'hold','a still finger that wobbles a little is still a hold');
+  assert.equal(pressKind(11,80),'drag','any press that strays is a drag, however quick');
+  assert.equal(pressKind(40,900),'drag');
+});
+
+test('a tap on the left third goes back and anywhere else goes forward',()=>{
+  assert.equal(tapDirection(0,390),-1);
+  assert.equal(tapDirection(129,390),-1);
+  assert.equal(tapDirection(130,390),1,'the third boundary belongs to forward');
+  assert.equal(tapDirection(195,390),1,'the centre is forward');
+  assert.equal(tapDirection(389,390),1);
+  assert.equal(tapDirection(200,844),-1,'landscape uses the same thirds of the wider video');
+});
+
+test('a released press navigates as a tap or a swipe; holds and stray drags do nothing',()=>{
+  assert.equal(pressDirection(0,0,90,0,50,390),-1,'left tap is back');
+  assert.equal(pressDirection(0,0,90,0,300,390),1,'right tap is forward');
+  assert.equal(pressDirection(0,0,600,0,50,390),0,'a hold on the left does not go back');
+  assert.equal(pressDirection(0,0,600,0,300,390),0,'a hold on the right does not go forward');
+  assert.equal(pressDirection(0,-120,300,120,50,390),1,'a swipe up on the left third is still next');
+  assert.equal(pressDirection(0,120,300,120,300,390),-1,'a swipe down on the right is still previous');
+  assert.equal(pressDirection(0,0,120,40,300,390),0,'a drag that returns to where it started is neither tap nor swipe');
+  assert.equal(pressDirection(0,-20,400,20,300,390),0,'a short slow drag is neither');
 });
 
 // film, lesson, lesson, quiz, quiz, lesson, finish

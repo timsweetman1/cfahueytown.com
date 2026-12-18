@@ -44,7 +44,9 @@ body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.lear
 .reels [role=alert]{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:#fff;color:var(--charcoal)}
 .reels .reel-close{position:absolute;z-index:6;top:calc(env(safe-area-inset-top,0px) + 34px);right:calc(env(safe-area-inset-right,0px) + 10px);width:42px;height:42px;padding:0;background:#161616dd;color:#fff;border-color:#ffffff80}
 .reels .segments{top:env(safe-area-inset-top,0px);left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px)}
-.reels .sound-chip{top:calc(env(safe-area-inset-top,0px) + 40px);left:calc(env(safe-area-inset-left,0px) + 12px)}
+/* Sound leaves the tap for a labelled speaker button, top-left opposite Close and clear of the notch.
+   Fixed, not absolute: it lives in the rail but sits against the full-screen stage, which is the viewport. */
+.speaker span{display:none}.reels .reel-rail .speaker{position:fixed;top:calc(env(safe-area-inset-top,0px) + 34px);left:calc(env(safe-area-inset-left,0px) + 10px);width:auto;gap:6px;padding:0 14px;font-size:15px}.reels .speaker span{display:inline}
 .reels .reel-rail{top:auto;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 200px)}
 @media(orientation:landscape){.reels .reel video{object-fit:contain}.reels .reel-rail{top:calc(env(safe-area-inset-top,0px) + 86px);bottom:auto}}
 /* Transcript bottom sheet: off-screen until the rail opens it; Continue stays on top of it. */
