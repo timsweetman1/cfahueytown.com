@@ -26,18 +26,23 @@ test('a press is a tap when short and still, a hold when long and still, and a d
   assert.equal(pressKind(40,900),'drag');
 });
 
-test('a tap on the left third goes back and anywhere else goes forward',()=>{
+test('a tap on the left third goes back, the middle third pauses or plays, the right third goes forward',()=>{
   assert.equal(tapDirection(0,390),-1);
   assert.equal(tapDirection(129,390),-1);
-  assert.equal(tapDirection(130,390),1,'the third boundary belongs to forward');
-  assert.equal(tapDirection(195,390),1,'the centre is forward');
+  assert.equal(tapDirection(130,390),'toggle','the first boundary belongs to the middle');
+  assert.equal(tapDirection(195,390),'toggle','the centre pauses or plays');
+  assert.equal(tapDirection(259,390),'toggle');
+  assert.equal(tapDirection(260,390),1,'the second boundary belongs to forward');
   assert.equal(tapDirection(389,390),1);
   assert.equal(tapDirection(200,844),-1,'landscape uses the same thirds of the wider video');
+  assert.equal(tapDirection(422,844),'toggle');
 });
 
 test('a released press navigates as a tap or a swipe; holds and stray drags do nothing',()=>{
   assert.equal(pressDirection(0,0,90,0,50,390),-1,'left tap is back');
   assert.equal(pressDirection(0,0,90,0,300,390),1,'right tap is forward');
+  assert.equal(pressDirection(0,0,90,0,195,390),'toggle','middle tap pauses or plays');
+  assert.equal(pressDirection(0,0,600,0,195,390),0,'a hold in the middle does not also toggle');
   assert.equal(pressDirection(0,0,600,0,50,390),0,'a hold on the left does not go back');
   assert.equal(pressDirection(0,0,600,0,300,390),0,'a hold on the right does not go forward');
   assert.equal(pressDirection(0,-120,300,120,50,390),1,'a swipe up on the left third is still next');
