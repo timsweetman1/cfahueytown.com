@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {api,type Step} from './api';
 import {enqueue,status,subscribe} from './queue';
+import Handoffs from './handoffs';
 import {Dots} from './cards';
 export default function Observe(){
  const id=new URLSearchParams(location.search).get('id')||'';
@@ -36,7 +37,7 @@ export default function Observe(){
   if(saved.level===null){setCorrects(saved.id);return}
   lastTap.current=0;tap(saved.level,saved.id,saved.step);
  }
- return <><h1>{a.station.title}</h1><p>{a.person.name}</p><Dots steps={steps}/>
+ return <><h1>{a.station.title}</h1><p>{a.person.name}</p><Dots steps={steps}/><p><a href={'/orientation/thread?id='+id}>With-trainee messages</a></p><Handoffs assignment={a}/>
  <label className="step-picker">Practice step<select value={selected} onChange={e=>{setSelected(e.target.value);setCorrects(undefined)}}>{steps.map(s=><option key={s.key} value={s.key}>{s.title}</option>)}</select></label>
  <section className="observation" aria-label="Record observation"><h2>{step?.title}</h2>
  {corrects&&<p role="status">Choose the correct level to replace the first observation. The original will stay in history.</p>}
