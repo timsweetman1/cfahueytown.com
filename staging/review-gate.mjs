@@ -23,12 +23,13 @@ export function landingHeaders(res){
   res.setHeader('Content-Type','text/html; charset=utf-8');
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Robots-Tag','noindex, nofollow');
-  res.setHeader('Referrer-Policy','no-referrer');
+  // same-origin, not no-referrer: under no-referrer browsers send Origin: null with the passcode form and stagingLogin.
+  res.setHeader('Referrer-Policy','same-origin');
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors *; form-action 'self'; base-uri 'none'");
 }
 function unlockPage(failed=false){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Unlock staging · Hueytown</title>
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin"><title>Unlock staging · Hueytown</title>
 <link rel="stylesheet" href="/staging/landing.css"></head><body><header><span>Hueytown</span><em>Staging</em></header>
 <main><p class="eyebrow">Reviewer access</p><h1>Orientation staging</h1><form method="post" action="/staging/unlock">
 <label for="passcode">Reviewer passcode</label><input id="passcode" name="passcode" type="password" autocomplete="current-password" required>
@@ -36,7 +37,7 @@ function unlockPage(failed=false){
 }
 function unlockedPage(){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=/">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin"><meta http-equiv="refresh" content="0;url=/">
 <title>Staging unlocked · Hueytown</title><link rel="stylesheet" href="/staging/landing.css"></head><body><header><span>Hueytown</span><em>Staging</em></header>
 <main><p class="eyebrow">Reviewer access</p><h1>Staging unlocked</h1><p><a href="/">Continue to staging</a></p></main></body></html>`;
 }

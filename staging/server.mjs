@@ -32,7 +32,7 @@ export function landingPage(roles){
     ?roles.map(r=>`<li><button type="button" data-email="${escape(r.email)}"><b>${escape(r.label)}</b><span>${escape(r.name||r.email)}</span>${r.summary?`<small>${escape(r.summary)}</small>`:''}</button></li>`).join('')
     :'<li class="empty">No staging roles yet. Run <code>npm run db:seed</code>.</li>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Staging · Hueytown orientation</title>
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="same-origin"><title>Staging · Hueytown orientation</title>
 <link rel="stylesheet" href="/staging/landing.css"></head><body>
 <header><img src="/logo-transparent.png" alt="Chick-fil-A"><span>Hueytown</span><em>Staging</em></header>
 <main><p class="eyebrow">Synthetic practice only</p><h1>Orientation staging</h1>
