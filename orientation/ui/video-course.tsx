@@ -50,7 +50,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
    if(response.status===409){location.reload();return}
    if(!response.ok)throw Error('Your progress could not be saved. Please try again.');
    const data=await response.json();pending.current='';choose(null);
-   if(data.passed){if(stage&&step.kind==='quiz'){setFeedback('Correct');await new Promise(r=>setTimeout(r,450))}reached.current=data.next;setPos(nextPosition(steps,pos,data.next));setFeedback('');setReplaying(false);if(data.signoff)setProof(data.signoff);heading.current?.focus()}
+   if(data.passed){if(stage&&step.kind==='quiz'){setFeedback('Correct');await new Promise(r=>setTimeout(r,450))}reached.current=data.next;setPos(nextPosition(steps,pos,data.next));setReplay(0);setFeedback('');setReplaying(false);if(data.signoff)setProof(data.signoff);heading.current?.focus()}
    else {setFeedback(data.explanation||'Review the explanation and try again.');setReplaying(true);setReplay(n=>n+1)}
   }catch(e){setError((e as Error).message)}finally{lock.current=false;setBusy(false)}
  }

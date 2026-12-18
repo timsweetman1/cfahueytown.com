@@ -8,7 +8,8 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
  const [chip,setChip]=useState(()=>!sessionStorage.getItem('orientation-player-hint'));
  const [held,setHeld]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
  const [hint,setHint]=useState(()=>!localStorage.getItem('orientation-stories-hint'));
- const dismiss=()=>{setHint(false);localStorage.setItem('orientation-stories-hint','1')};
+ const dismiss=()=>setHint(false);
+ useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
  const key=positionKey(version,step.step);
  const chapters=step.chapters||[{start:0,title:step.title}];
  const callbacks=useRef({onDone,onError,onCaptionsError,onCue,onSwipe});callbacks.current={onDone,onError,onCaptionsError,onCue,onSwipe};
@@ -65,7 +66,7 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
    onPointerUp={e=>release(e)} onPointerCancel={()=>release()} onContextMenu={e=>e.preventDefault()}
 >
   <video ref={video} src={src} poster={poster} playsInline muted={muted} autoPlay preload="metadata"
-   onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
+   onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=replay?0:Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
    onTimeUpdate={()=>{const v=video.current!;setTime(v.currentTime);onProgress(v.currentTime/v.duration);save()}} onPause={save}
    onEnded={()=>{onProgress(1);onDone();onEnded()}} onError={e=>{if(e.target===e.currentTarget&&alive.current)onError()}}>
    <track kind="captions" src={'/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions'} srcLang="en" label="English" default/>
