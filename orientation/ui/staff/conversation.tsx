@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import {api} from './api';
 import {Time,usePoll} from './comms-common';
-export default function Conversation({channel=false}:{channel?:boolean}){
- const id=new URLSearchParams(location.search).get('id')||'',op=channel?'channel':'thread',idKey=channel?'channelId':'assignmentId';
+export default function Conversation({channel=false,channelId}:{channel?:boolean;channelId?:string}){
+ const id=channelId||new URLSearchParams(location.search).get('id')||'',op=channel?'channel':'thread',idKey=channel?'channelId':'assignmentId';
  const [data,setData]=useState<any>(),[body,setBody]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[denied,setDenied]=useState(false);
  async function refresh(){try{
   const next=await api(`${op}?${idKey}=${encodeURIComponent(id)}`);setData(next);setDenied(false);
