@@ -37,7 +37,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
  const milestone=names[step?.module??names.length-1];
  const stage=touchFirst&&!home&&!paused&&!!media&&!!step&&step.kind!=='finish'&&degraded!==mediaIndex;
  const ready=!!step&&!busy&&!replaying&&!(step.kind==='quiz'&&choice===null)&&!(step.kind==='finish'&&!checks.every(Boolean));
- // The clip before the one on screen; a checkpoint shows the clip it follows, so back from it is the clip before that.
+ // Checkpoints are separate cards on phones; back returns to their preceding clip.
  const previous=previousClip(steps,pos);
  const stories=steps.map((s,i)=>({s,i})).filter(({s})=>s.module===step?.module&&s.kind!=='finish');
  const current=stories.findIndex(({i})=>i===pos);
@@ -50,7 +50,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
    if(response.status===409){location.reload();return}
    if(!response.ok)throw Error('Your progress could not be saved. Please try again.');
    const data=await response.json();pending.current='';choose(null);
-   if(data.passed){if(stage&&step.kind==='quiz'){setFeedback('Correct');await new Promise(r=>setTimeout(r,450))}reached.current=data.next;setPos(nextPosition(steps,pos,data.next));setReplay(0);setFeedback('');setReplaying(false);if(data.signoff)setProof(data.signoff);heading.current?.focus()}
+   if(data.passed){if(stage&&step.kind==='quiz'){setFraction(1);setFeedback('Correct');await new Promise(r=>setTimeout(r,450))}reached.current=data.next;setPos(nextPosition(steps,pos,data.next));setReplay(0);setFeedback('');setReplaying(false);if(data.signoff)setProof(data.signoff);heading.current?.focus()}
    else {setFeedback(data.explanation||'Review the explanation and try again.');setReplaying(true);setReplay(n=>n+1)}
   }catch(e){setError((e as Error).message)}finally{lock.current=false;setBusy(false)}
  }
@@ -61,7 +61,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
   sessionStorage.removeItem(positionKey(version,clip.step));
   pending.current='';choose(null);setFeedback('');setReplaying(false);setError('');setPos(previous);heading.current?.focus();
  }
- // Swiping up is Continue, with the same gating; swiping down is Previous clip. False means the swipe was refused.
+ // Taps and swipes share the progress gate; a refused checkpoint gesture records nothing.
  function swipe(direction:Swipe){
   setTap(direction);
   if(direction<0){if(previous<0)return false;goBack();return true}
