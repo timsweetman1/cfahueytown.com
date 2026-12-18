@@ -26,3 +26,8 @@ export function nextPosition(steps:Step[],pos:number,next:number){
  const clip=steps.findIndex((s,i)=>i>pos&&isClip(s));
  return clip>pos&&clip<next?clip:next;
 }
+
+export function segmentState(index:number,current:number,fraction:number){
+ return {state:index<current?'done':index===current?'current':'upcoming',fill:index<current?1:index===current?Math.max(0,Math.min(1,fraction)):0};
+}
+export const canAutoAdvance=(kind:string,ready:boolean)=>ready&&(kind==='film'||kind==='lesson');
