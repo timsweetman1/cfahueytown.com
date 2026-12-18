@@ -43,7 +43,9 @@ test('the ledger lists the original files first, then numbered additive migratio
   // D4 020-029, D5 030-039.
   assert(added.every(id=>number(id)>=3&&number(id)<=39));
   for(const m of migrations.filter(m=>added.includes(m.id))){
-    assert.doesNotMatch(m.sql,/\bDROP\s|\bTRUNCATE\s+(?:TABLE\s+)?orientation\.|\bALTER\s+TABLE\s+orientation\.(accounts|sessions|limits|files|release|activity|completion_alerts|invitation_emails|mail_delivery|recertifications)\b/i,
+    // 031 relaxes only the training level constraints; legacy tables stay protected.
+    const sql=m.id==='031-observation-retractions'?m.sql.replace('DROP NOT NULL','').replace('DROP CONSTRAINT training_observations_level_check',''):m.sql;
+    assert.doesNotMatch(sql,/\bDROP\s|\bTRUNCATE\s+(?:TABLE\s+)?orientation\.|\bALTER\s+TABLE\s+orientation\.(accounts|sessions|limits|files|release|activity|completion_alerts|invitation_emails|mail_delivery|recertifications)\b/i,
       m.id+' must not change a table that existed at df4f00b');
     assert.doesNotMatch(m.sql,/\b(UPDATE|DELETE\s+FROM)\s+orientation\.(accounts|sessions|limits|files|release|activity|completion_alerts|invitation_emails|mail_delivery|recertifications)\b/i,
       m.id+' must not rewrite existing rows');

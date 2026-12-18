@@ -5,7 +5,8 @@
 //   awaiting  no effective observation yet ("awaiting observer"),
 //   again     its latest effective observation is below 3 ("needs another rep"),
 //   on_own    its latest effective observation is 3.
-// An observation is effective unless a later row corrects it. The latest is the
+// A level-bearing observation is effective unless a later row corrects it. Retractions
+// never become evidence. The latest is the
 // one seen last; at the same instant the lower level wins, so the order rows
 // were written in never changes a step's state. The SQL uses the same order.
 export const levelLabels={1:'Shown',2:'With help',3:'On their own'};
@@ -17,10 +18,10 @@ const instant=value=>value instanceof Date?value.getTime():Date.parse(value);
 export function compareLatest(a,b){
   return instant(b.observedAt)-instant(a.observedAt)||a.level-b.level||(a.id<b.id?1:a.id>b.id?-1:0);
 }
-// Pure: the observations no other row corrects.
+// Pure: level-bearing observations no other row corrects.
 export function effective(observations){
   const corrected=new Set(observations.map(o=>o.corrects).filter(Boolean));
-  return observations.filter(o=>!corrected.has(o.id));
+  return observations.filter(o=>o.level!=null&&!corrected.has(o.id));
 }
 // Pure: step key to its latest effective observation.
 export function latestByStep(observations){

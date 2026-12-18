@@ -1,6 +1,6 @@
 import {api} from './api';
 const key='orientation-training-queue';
-type Entry={commandId:string;assignmentId:string;step:string;level:number;[key:string]:unknown};
+type Entry={commandId:string;assignmentId:string;step:string;level?:number;[key:string]:unknown};
 let queue:Entry[]=[],owner='',running=false,generation=0;
 const statuses=new Map<string,string>();
 const listeners=new Set<()=>void>();

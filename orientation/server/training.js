@@ -10,7 +10,7 @@ import {accessOf,requireCapability} from './access.js';
 import {command,updateAtRev} from './commands.js';
 import {ensureShift,nextShift,shiftsAt} from './shifts.js';
 import {publishTemplates,templateStatus} from './templates.js';
-import {cardLanes,levelNames,levelLabels,progress,visibleLanes} from './training-rules.js';
+import {cardLanes,effective,levelNames,levelLabels,progress,visibleLanes} from './training-rules.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
@@ -46,7 +46,7 @@ export async function assignmentFor(client,personId,id,lock){
   return row||null;
 }
 
-const observation=r=>({id:r.id,assignmentId:r.assignment_id,step:r.step,level:r.level,levelName:levelNames[r.level],
+const observation=r=>({id:r.id,assignmentId:r.assignment_id,step:r.step,level:r.level,levelName:levelNames[r.level]??null,retracted:r.level===null,
   observedAt:r.observed_at,recordedAt:r.recorded_at,observer:{id:r.observer,name:r.observer_name},seen:r.seen,toRepeat:r.to_repeat,
   nextOwner:r.next_owner?{id:r.next_owner,name:r.next_owner_name}:null,
   dueShift:r.due_shift?{id:r.due_shift,businessDate:r.due_date,label:r.due_label}:null,corrects:r.corrects});
@@ -73,7 +73,7 @@ function summary(row,observations,approvals){
   const own=observations.filter(o=>o.assignmentId===row.id);
   const {counts,ready,steps}=progress(row.station_body.sections,own);
   const active=approvals.find(a=>a.assignmentId===row.id&&!a.reopenedAt);
-  const last=own.reduce((latest,o)=>!latest||o.observedAt>latest?o.observedAt:latest,null);
+  const last=effective(own).reduce((latest,o)=>!latest||o.observedAt>latest?o.observedAt:latest,null);
   const body=row.station_body;
   return {id:row.id,view:row.view,person:{id:row.person_id,name:row.person_name},cycle:row.cycle,
     station:{id:row.station,key:row.station_key,title:body.title,version:row.version,lane:body.lane??null,...(body.duty?{duty:body.duty}:{})},
@@ -186,11 +186,15 @@ function instant(value){
 }
 const assignmentId=input=>{requireValue(validUuid(input.assignmentId),404,notFound);return input.assignmentId.toLowerCase()};
 
-// Pure: an observation request. Nothing is defaulted: a level is always chosen.
+// Pure: observations choose a level; Undo carries only a correction target.
 export function observationRequest(input){
   requireValue(stepPattern.test(input.step||''),400,'Choose a step.');
-  requireValue([1,2,3].includes(input.level),400,'Choose level 1 (shown), 2 (with help) or 3 (on their own).');
-  return {assignmentId:assignmentId(input),step:input.step,level:input.level,observedAt:instant(input.observedAt),
+  const undo=input.undo===true;
+  if(undo){
+    requireValue(validUuid(input.corrects),400,'Choose the observation to undo.');
+    requireValue(input.level==null&&['seen','toRepeat','nextOwner','dueShift'].every(key=>input[key]==null),400,'Undo cannot include a level or notes.');
+  }else requireValue([1,2,3].includes(input.level),400,'Choose level 1 (shown), 2 (with help) or 3 (on their own).');
+  return {assignmentId:assignmentId(input),step:input.step,level:undo?null:input.level,observedAt:instant(input.observedAt),
     seen:note(input.seen,'what you saw'),toRepeat:note(input.toRepeat,'what to repeat'),
     nextOwner:optionalUuid(input.nextOwner,'Choose who takes it next.'),dueShift:optionalUuid(input.dueShift,'Choose the shift it is due.'),
     corrects:optionalUuid(input.corrects,'Choose the observation to correct.')};
@@ -208,11 +212,12 @@ async function observe(db,user,input){
       requireValue(row.station_body.sections.some(s=>s.steps.some(step=>step.key===request.step)),400,'That step is not on this station.');
       const observedAt=request.observedAt||new Date().toISOString();
       if(request.corrects){
-        const {rows:[prior]}=await client.query(`SELECT observer,EXISTS (SELECT 1 FROM orientation.training_observations c WHERE c.corrects=o.id) AS corrected
+        const {rows:[prior]}=await client.query(`SELECT observer,level,EXISTS (SELECT 1 FROM orientation.training_observations c WHERE c.corrects=o.id) AS corrected
           FROM orientation.training_observations o WHERE o.id=$1 AND o.assignment_id=$2 AND o.step=$3`,[request.corrects,row.id,request.step]);
         requireValue(prior,404,'That observation is not on this step.');
         requireValue(prior.observer===actor.personId||row.view==='lead',403,'Only the trainer who recorded it, or a leader, can correct it.');
         requireValue(!prior.corrected,409,'That observation was already corrected.');
+        requireValue(prior.level!==null,409,'A retraction cannot be corrected or retracted.');
       }
       if(request.nextOwner){
         const next=await assignmentFor(client,request.nextOwner,row.id);
@@ -227,7 +232,7 @@ async function observe(db,user,input){
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,observed_at,recorded_at`,
         [row.id,request.step,row.person_id,actor.personId,observedAt,request.level,request.seen,request.toRepeat,
           request.nextOwner,request.dueShift,request.corrects]),'That observation was already corrected.');
-      return {observation:{id:made.id,assignmentId:row.id,step:request.step,level:request.level,levelName:levelNames[request.level],
+      return {observation:{id:made.id,assignmentId:row.id,step:request.step,level:request.level,levelName:levelNames[request.level]??null,retracted:request.level===null,
         observedAt:made.observed_at,recordedAt:made.recorded_at,corrects:request.corrects}};
     });
   });
