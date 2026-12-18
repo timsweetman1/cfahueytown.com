@@ -18,3 +18,40 @@ html:not([data-keyboard]) h1[tabindex="-1"]:focus{outline:none}
 @media print{body:has(.receipt) :is(header,button,.learner-identity){display:none!important}}
 /* Reels controls stay above the picture; held captions remain at full contrast. */
 .reel{position:relative;border-radius:8px;overflow:hidden;background:#161616;isolation:isolate}.reel:focus-visible{outline:3px solid var(--dark-red);outline-offset:3px}.reel video{touch-action:pan-y;user-select:none;background:#161616}.segments{position:absolute;top:0;left:8px;right:8px;display:flex;gap:4px}.segments button{flex:1;min-width:0;padding:12px 0;border:0;border-radius:0;background:transparent}.segments span{display:block;height:4px;background:#ffffff60;border-radius:3px;overflow:hidden}.segments i{display:block;height:100%;background:white;transition:width .15s linear}.reel-rail{position:absolute;right:8px;top:65px;display:grid;gap:9px}.reel-rail button{padding:0;width:42px;height:42px;background:#161616dd;color:white;border-color:#ffffff80;font-size:18px}.sound-chip{position:absolute;top:32px;left:12px;border-radius:20px;padding:4px 10px;background:#161616dd;color:white;font-size:13px;pointer-events:none}.sound-flash{position:absolute;top:45%;left:42%;background:#161616bb;border-radius:50%;padding:12px;font-size:28px;pointer-events:none}.held video,.held .segments,.held .sound-chip,.held .reel-rail{opacity:.3}.held video::cue{color:transparent;background:transparent}.held-captions{position:absolute;bottom:12px;left:12px;right:12px;text-align:center;color:white;background:#161616;font-size:14px;pointer-events:none}.reel button:focus-visible{outline-color:white;outline-offset:-3px}.error-poster{display:block;width:100%;height:180px;object-fit:cover;border-radius:8px}
+/* Desktop and tablet: a centred vertical 9:16 player that the picture fills, so there are no bars inside it. */
+.reel{aspect-ratio:9/16;width:min(100%,calc(min(64vh,640px)*9/16));margin-inline:auto}.reel video{width:100%;height:100%;object-fit:cover;border-radius:0}
+/* viewport-fit=cover lets the player run under the notch; ordinary pages keep clear of it in landscape. */
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+/* Full-screen Reels stage. video-course.tsx sets .reels from a capability query (narrow or coarse pointer), live on rotate. */
+html:has(.reels),body:has(.reels){overflow:hidden;overscroll-behavior:none;background:#000}
+body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.learner:has(.reels){margin:0;padding:0}
+.sheet.reels{position:fixed;inset:0;z-index:5;height:100vh;height:100svh;height:100dvh;display:flex;flex-direction:column;justify-content:flex-end;padding:0;border:0;border-radius:0;background:#000;color:#fff;overscroll-behavior:contain}
+.reels .media-transcript{position:absolute;inset:0;display:block}.reels .clip-frame{position:absolute;inset:0}
+.reels .reel{position:absolute;inset:0;width:auto;aspect-ratio:auto;margin:0;border-radius:0;background:#000}
+.reels .reel::before{content:'';position:absolute;left:0;right:0;bottom:0;height:60%;background:linear-gradient(#0000,#000000d9);pointer-events:none}
+/* The page never scrolls under the stage, so vertical drags reach the player as swipes. */
+.reels .reel video{display:block;background:#000;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.reels video::cue{color:transparent;background:transparent}.reels .held-captions{display:none}
+.reels>:is(.step-head,.checkpoint,.controls,[role=alert]){position:relative;z-index:2}
+.reels .step-head{pointer-events:none;padding:0 72px 2px max(16px,env(safe-area-inset-left))}
+.reels .reel-captions{width:fit-content;margin:0 0 12px;padding:3px 8px;border-radius:4px;background:#000b;font-size:16px;line-height:1.35;white-space:pre-line}
+.reels .eyebrow{color:#fff;opacity:.9;margin:0 0 4px;text-shadow:0 1px 2px #000}
+.reels h1{margin:0;color:#fff;font:600 22px/1.2 system-ui,sans-serif;letter-spacing:0;text-shadow:0 1px 3px #000}
+.reels .checkpoint{margin:12px max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));padding:14px 16px;max-height:calc(100% - 220px);overflow:auto;overscroll-behavior:contain;background:#fff;color:var(--charcoal);border-radius:14px}
+.reels .checkpoint h2{font-size:20px;margin:0 0 8px}.reels .checkpoint fieldset{margin:6px 0 0}.reels .option{margin:6px 0;padding:10px 12px}
+.reels .controls{z-index:5;margin:0;padding:10px max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 12px) max(16px,env(safe-area-inset-left));justify-content:flex-end}
+.reels .reel-back{background:#000a;color:#fff;border-color:#fff9}
+.reels [role=alert]{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:#fff;color:var(--charcoal)}
+.reels .reel-close{position:absolute;z-index:6;top:calc(env(safe-area-inset-top,0px) + 34px);right:calc(env(safe-area-inset-right,0px) + 10px);width:42px;height:42px;padding:0;background:#161616dd;color:#fff;border-color:#ffffff80}
+.reels .segments{top:env(safe-area-inset-top,0px);left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px)}
+.reels .sound-chip{top:calc(env(safe-area-inset-top,0px) + 40px);left:calc(env(safe-area-inset-left,0px) + 12px)}
+.reels .reel-rail{top:auto;right:calc(env(safe-area-inset-right,0px) + 10px);bottom:calc(env(safe-area-inset-bottom,0px) + 200px)}
+@media(orientation:landscape){.reels .reel video{object-fit:contain}.reels .reel-rail{top:calc(env(safe-area-inset-top,0px) + 86px);bottom:auto}}
+/* Transcript bottom sheet: off-screen until the rail opens it; Continue stays on top of it. */
+.reels .transcript{position:absolute;z-index:4;left:0;right:0;bottom:0;max-height:72%;overflow:auto;overscroll-behavior:contain;margin:0;padding:18px max(20px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 80px) max(20px,env(safe-area-inset-left));background:#fff;color:var(--charcoal);border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0006;transform:translateY(calc(100% + 40px));transition:transform .25s ease}
+.reels .transcript.open{transform:none}.sheet-close{float:right;position:sticky;top:0;width:40px;height:40px;padding:0;margin-left:8px}
+.reels :focus-visible{outline-color:#fff}.reels .reel:focus-visible{outline-offset:-4px}.reels :is(.checkpoint,.transcript) :focus-visible{outline-color:var(--charcoal)}
+/* A refused swipe (unanswered checkpoint, or no earlier clip) nudges the picture instead of moving on. */
+.bump video{animation:reel-bump .35s ease}@keyframes reel-bump{30%{transform:translateY(-14px)}}
+/* On checkpoints the answer panel covers the lower picture, so the rail moves up and stays reachable. */
+.reels:has(.checkpoint) .reel-rail{top:calc(env(safe-area-inset-top,0px) + 86px);bottom:auto}
