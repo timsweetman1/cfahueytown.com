@@ -10,6 +10,7 @@ const Owner=lazy(()=>import('./owner'));
 const Admin=lazy(()=>import('./admin'));
 const Records=lazy(()=>import('./records'));
 const ImportCourse=lazy(()=>import('./import-course'));
+let loadLanding:(route:'start'|'course')=>Promise<any>;
 let first:{path:string;promise:Promise<any>}|undefined;
 const base='/orientation';
 const start=base+'/start';
@@ -30,7 +31,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    first=undefined;
    const loadCourse=['start','activate','course'].includes(route);
    const session=opening&&opening.path===location.pathname.replace(/\/$/,'')
-     ?await opening.promise:await call(loadCourse?'state?open='+(route==='course'?'course':'start'):'state');
+     ?await opening.promise:await (loadCourse?loadLanding(route==='course'?'course':'start'):call('state'));
    if(session.error)throw session.error;
    const sessionUser=session.user;
    const staff=sessionUser?.capabilities?.some((c:string)=>c==='training.observe'||c==='training.lead');
@@ -78,7 +79,7 @@ function Router(){
  const {key,route}=useRoute();
  return <Suspense fallback={<main className="account"><p>Opening orientation…</p></main>}><App key={key} route={route}/></Suspense>;
 }
-export function mount(opening:typeof first){
- first=opening;
+export function mount(opening:typeof first,open:typeof loadLanding){
+ first=opening;loadLanding=open;
  createRoot(document.getElementById('app')!).render(<Router/>);
 }
