@@ -1,6 +1,6 @@
-import {evidence,hasVersions} from './cycles.js';
+import {currentPin,evidence,hasVersions} from './cycles.js';
 import {recordStep,stepsReached} from './course-progress.js';
-import {requireDisposable} from './environment.js';
+import {disposableDatabase,requireDisposable} from './environment.js';
 import {manifestHash,publicCourse,sha256,validateManifest} from './manifest.js';
 import {hasPeople} from './persons.js';
 import {transaction} from './transaction.js';
@@ -11,6 +11,10 @@ import {reasonText,requireValue,validUuid} from './values.js';
 // original course or its recertification rounds.
 const versionLock=61723095;
 function versionError(message){const error=new Error(message);error.code='ORIENTATION_COURSE_VERSION';return error}
+
+// Only immutable version content is shared in process, one manifest per pool.
+// Never remember a person's pin, permission, release status or progress.
+const manifests=new WeakMap();
 
 // Writes a version as a draft with its caption and transcript files. Writing the
 // same manifest and files again changes nothing. A different manifest under a
@@ -83,18 +87,14 @@ export async function assignVersion(db,{personId,version,by=null,reason}){
 // 2026-11-16.1. Draft versions count only on a staging or test database.
 export async function pinnedVersion(db,email){
   if(!await hasPeople(db)||!await hasVersions(db))return null;
-  const {rows:[row]}=await db.query(`SELECT ca.version,v.manifest,
-      (SELECT s.status FROM orientation.course_version_status s WHERE s.version=ca.version ORDER BY s.id DESC LIMIT 1) AS status
-    FROM orientation.logins l
-    JOIN LATERAL (SELECT version FROM orientation.course_assignments a WHERE a.person_id=l.person_id ORDER BY a.id DESC LIMIT 1) ca ON true
-    JOIN orientation.course_versions v ON v.version=ca.version
-    WHERE l.email=$1 AND l.valid_until IS NULL`,[email]);
+  const cached=manifests.get(db);
+  const {rows:[row]}=await db.query(`SELECT pin.version,pin.status,v.manifest_sha256,
+      CASE WHEN v.manifest_sha256=$2 AND v.version=$3 THEN NULL ELSE v.manifest END AS manifest
+    FROM (${currentPin}) pin JOIN orientation.course_versions v ON v.version=pin.version`,[email,cached?.hash,cached?.version]);
   if(!row)return null;
   if(row.status==='draft'&&!await disposableDatabase(db))return null;
-  return {version:row.version,status:row.status,manifest:row.manifest};
-}
-async function disposableDatabase(db){
-  try{await requireDisposable(db);return true}catch(error){if(error.code==='ORIENTATION_ENVIRONMENT')return false;throw error}
+  if(row.manifest)manifests.set(db,{version:row.version,hash:row.manifest_sha256,manifest:row.manifest});
+  return {version:row.version,status:row.status,manifest:row.manifest??cached.manifest};
 }
 
 export {stepsReached};
@@ -128,8 +128,8 @@ export async function versionedProgress(db,email,pin,input){
   return transaction(db,async client=>{
     const locked=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active FOR UPDATE',[email]);
     requireValue(locked.rowCount,401,'Sign in again to continue.');
-    const now=await pinnedVersion(client,email);
-    requireValue(now?.version===pin.version&&(input.cycleKey??pin.version)===pin.version,409,'Your assignment changed. Reopen orientation.');
-    return recordStep(client,email,pin.version,total,input,{passed,response,answer:step.kind==='quiz'?step.answer:undefined,explanation});
+    return recordStep(client,email,pin.version,total,input,{
+      pinned:true,passed,response,answer:step.kind==='quiz'?step.answer:undefined,explanation
+    });
   });
 }

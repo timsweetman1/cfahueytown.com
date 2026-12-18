@@ -38,7 +38,7 @@ All evidence uses synthetic fixtures. A pass means the cited checks assert the b
 | D02 | Offline changed assignment | pass | `orientation/e2e/observe.spec.ts` — `D02: unstaffing offline rejects the queued level without a stale unlock or replay` queues level 3 offline, removes the trainer in a leader session and checks a 404 with a visible error on reconnect. The level stays unchanged, the queue empties, reopening is denied and the leader sees no new observation, readiness or approval. `double tap, correction Undo, and offline replay retain exactly one row per command` covers successful replay and sign-out cleanup. |
 | D03 | Bounded properties | pass | `orientation/tests/training.properties.test.mjs` — `D03: interleaved course versions advance once per in-order answer, including misses` generates 124 cases across two 62-step pins with stale keys, skips, misses, replays and resume checks. Stored attempts match the expected history for each version. The observation, import permutation, edit/replay and grant properties also passed. `orientation/tests/support/property.mjs` reports seeds and bounds. This run used seed `20261217`. |
 | D04 | Migration recovery | pass | `orientation/tests/migrations.test.mjs` — `an empty database migrates fully, and a second run applies nothing (pglite)`, `a df4f00b-shaped database keeps every row byte-identical and course 2026-11-16.1 unchanged (pglite)`, `an interrupted run leaves the ledger consistent and a rerun finishes (pglite)`; all also run with `(postgres)`. |
-| D05 | Matched performance | blocked | Tim deferred the matched old/new performance comparison. Tim must authorize and schedule it separately. No performance measurements were taken. |
+| D05 | Matched performance | pass | [Matched local results](perf.md) compare the release baseline with the optimized build using the same synthetic PostgreSQL fixture and `orientation/scripts/perf.mjs`. The 390 px throttled Chromium path, role payloads and request counts, handler p50/p95 timings and queries per call are recorded, including regressions. This covers the local comparison only. |
 | D06 | Rollback reconciliation | blocked | Tim or the deploy owner must interrupt sign-off with a delivery pending, roll back the deployed application, restore it and reconcile browser state, evidence and delivery. `orientation/tests/rollback.test.mjs` — `pglite: rollback preserves pending sign-off, delivery and new records` and `postgres: rollback preserves pending sign-off, delivery and new records` cover the in-process rehearsal below. |
 | D07 | Anonymous reviewer deployment | pass | `orientation/tests/harness.test.mjs` — `signed out, the reviewer URL shows only synthetic practice and every API call is refused (D07)` and `reviewer gate blocks landing, assets, API and signed media before any data is served` verify signed-out practice, protected reads and writes, and the locked entry point. Companion tests check staging-only operations, protected startup, cross-origin refusal, cookie tampering, expiry, rotation and lockout. **Local harness only.** The hosted instance was not probed. |
 
@@ -52,11 +52,13 @@ After current routing resumes, the observations, message and original receipt ar
 
 Both engines passed with zero skips. D06 still requires a deployed rollback, including startup, asset routing, an interrupted browser sign-off and reconciliation after recovery. No deployment was performed.
 
-## Execution footer
+## Current acceptance totals
 
-D8b was checked on `od1/d8-handback` at test revision `e2e146d`, based on `release/od1-20261217-015255` at `5f8f807`. The following handback commit changes documentation only.
+**26 pass / 0 fail / 11 blocked** across 37 rows. D05 passed after the [matched performance run](perf.md). All other statuses retain their D8b evidence and limits.
 
-**25 pass / 0 fail / 12 blocked** across 37 rows. Ten rows moved from blocked to pass — A03, A05, A06, A09, A10, B03, C03, D02, D03 and D07. The row evidence above identifies the remaining owners and checks.
+## D8b execution footer
+
+D8b was checked on `od1/d8-handback` at test revision `e2e146d`, based on `release/od1-20261217-015255` at `5f8f807`. The following handback commit changed documentation only. These historical checks predate the D05 run. D8b moved ten rows from blocked to pass — A03, A05, A06, A09, A10, B03, C03, D02, D03 and D07.
 
 | Local check | Result |
 |---|---|

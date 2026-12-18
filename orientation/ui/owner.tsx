@@ -4,7 +4,7 @@ export default function Owner(){
  const [data,setData]=useState<any>(),[error,setError]=useState('');
  const filter=new URLSearchParams(location.search).get('filter')||'';
  useEffect(()=>{api('owner'+(filter?'?filter='+encodeURIComponent(filter):'')).then(setData).catch(e=>setError(e.message))},[filter]);
- return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/>
+ return <main className="staff"><link rel="stylesheet" href={STAFF_STYLES}/>
  <nav><a href="/orientation/course">My orientation</a><a href="/orientation/records">Learner records · Add / CSV import</a><a href="/orientation/coverage">Coverage</a><a href="/orientation/admin">Admin</a></nav>
  <h1>Owner view</h1>{error&&<p role="alert">{error}</p>}{data&&<>
  <p>Counts can overlap. Stalled means no activity for seven days. Cleared means all assigned stations are signed off. Recertification means an assigned repeat orientation is unfinished.</p>

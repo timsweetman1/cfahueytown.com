@@ -7,7 +7,7 @@ import {command,updateAtRev} from './commands.js';
 import {transaction} from './transaction.js';
 import {requireValue,validUuid} from './values.js';
 
-export const commsOps={sync:'GET',thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST',channels:'GET',channel:'GET',channelSend:'POST',channelRead:'POST'};
+export const commsOps={sync:'GET',messageIndex:'GET',thread:'GET',inbox:'GET',threadSend:'POST',threadRead:'POST',handoffs:'GET',handoff:'POST',channels:'GET',channel:'GET',channelSend:'POST',channelRead:'POST'};
 const denied='You do not have access to this.',missing='Assignment not found.';
 const staff=actor=>actor.capabilities.has('training.observe')||actor.capabilities.has('training.lead');
 const uuid=value=>{requireValue(validUuid(value),400,'Choose a valid item.');return value.toLowerCase()};
@@ -98,13 +98,15 @@ export async function comms(db,user,op,input){
     requireValue(actor?.personId,403,denied);
     if(op==='sync')return sync(client,actor,input.cursor);
     // Before parsing ids, actions or command ids: learners get only this error.
-    if(isHandoff||op.startsWith('channel'))requireValue(staff(actor),403,denied);
+    if(isHandoff||op==='messageIndex'||op.startsWith('channel'))requireValue(staff(actor),403,denied);
+    if(op==='messageIndex')return messageIndex(client,actor,input);
     if(op.startsWith('channel'))return channels(client,actor,op,input,write);
     if(op==='inbox'){
-      const {rows:threads}=await client.query(`SELECT ${threadColumns},m.body AS preview FROM orientation.threads t
+      const {rows:threads}=await client.query(`SELECT ${threadColumns},m.body AS preview,m.sent_at AS "sentAt"
+        FROM orientation.threads t JOIN orientation.assignment_views($1) av ON av.assignment_id=t.assignment_id
         LEFT JOIN orientation.thread_reads r ON r.thread_id=t.id AND r.person_id=$1
         LEFT JOIN orientation.thread_messages m ON m.thread_id=t.id AND m.seq=t.last_seq
-        WHERE orientation.assignment_view($1,t.assignment_id) IS NOT NULL ORDER BY t.created_at,t.id`,[actor.personId]);
+        WHERE av.audience IS NOT NULL ORDER BY t.created_at,t.id`,[actor.personId]);
       return {threads,unread:threads.reduce((n,t)=>n+t.unread,0)};
     }
     await membership(client,actor,input.assignmentId,isHandoff,write);
@@ -131,6 +133,27 @@ export async function comms(db,user,op,input){
     }
     return command(client,{personId:actor.personId,commandId:input.commandId,op:commandOp,request},()=>run(client,actor,request));
   });
+}
+
+// The dashboard searches locally. Never send the search text to the server.
+// Re-evaluate both audiences on every bounded page. No handoffs, read markers,
+// notes or sender metadata enter the client-side index.
+async function messageIndex(client,actor,{offset='0'}){
+  requireValue(/^\d{1,10}$/.test(offset),400,'Choose a valid page.');
+  const limit=128;
+  const {rows}=await client.query(`WITH visible_channels AS MATERIALIZED (
+      SELECT c.id,c.created_at FROM orientation.channels c JOIN orientation.channel_scopes($1) scope
+        ON scope.station IS NOT DISTINCT FROM c.station
+    )
+    SELECT id,body,"channelId","assignmentId" FROM (
+      SELECT 0 AS kind,c.created_at,c.id AS container,m.seq,m.id,m.body,c.id AS "channelId",NULL::uuid AS "assignmentId"
+      FROM visible_channels c JOIN orientation.channel_messages m ON m.channel_id=c.id
+      UNION ALL
+      SELECT 1,t.created_at,t.id,m.seq,m.id,m.body,NULL::uuid,t.assignment_id
+      FROM orientation.threads t JOIN orientation.assignment_views($1) av ON av.assignment_id=t.assignment_id
+        JOIN orientation.thread_messages m ON m.thread_id=t.id WHERE av.audience IS NOT NULL
+    ) hits ORDER BY kind,created_at,container,seq LIMIT $2 OFFSET $3`,[actor.personId,limit+1,Number(offset)]);
+  return {messages:rows.slice(0,limit),next:rows.length>limit?Number(offset)+limit:null};
 }
 
 async function sync(client,actor,cursor){
@@ -171,16 +194,19 @@ async function channels(client,actor,op,input,write){
   const columns=`c.id,c.kind,c.station,c.shift_id AS "shiftId",c.last_seq AS "lastSeq",
     c.last_seq AS "expectedRev",coalesce(r.last_seq,0) AS "readRev",c.last_seq-coalesce(r.last_seq,0) AS unread`;
   if(op==='channels'){
-    await client.query(`INSERT INTO orientation.channels(kind,station)
-      SELECT 'station',p.import_id FROM orientation.training_published p JOIN orientation.training_sources s USING (import_id)
-      WHERE s.kind='station' AND s.namespace='training' AND NOT p.retired
-        AND orientation.channel_member($1,p.import_id) ON CONFLICT DO NOTHING`,[actor.personId]);
-    await client.query(`INSERT INTO orientation.channels(kind,shift_id) SELECT 'shift',id FROM orientation.training_shifts
-      WHERE orientation.channel_member($1,NULL) ON CONFLICT DO NOTHING`,[actor.personId]);
+    await client.query(`WITH scope AS MATERIALIZED (SELECT station FROM orientation.channel_scopes($1))
+      INSERT INTO orientation.channels(kind,station,shift_id)
+      SELECT 'station',p.import_id,NULL::uuid FROM orientation.training_published p JOIN scope ON scope.station=p.import_id
+      WHERE NOT p.retired AND NOT EXISTS (SELECT 1 FROM orientation.channels c WHERE c.station=p.import_id)
+      UNION ALL
+      SELECT 'shift',NULL::text,t.id FROM orientation.training_shifts t
+      WHERE NOT EXISTS (SELECT 1 FROM orientation.channels c WHERE c.shift_id=t.id)
+        AND EXISTS (SELECT 1 FROM scope WHERE station IS NULL) ON CONFLICT DO NOTHING`,[actor.personId]);
     const {rows}=await client.query(`SELECT ${columns},m.body AS preview FROM orientation.channels c
+      JOIN orientation.channel_scopes($1) scope ON scope.station IS NOT DISTINCT FROM c.station
       LEFT JOIN orientation.channel_reads r ON r.channel_id=c.id AND r.person_id=$1
       LEFT JOIN orientation.channel_messages m ON m.channel_id=c.id AND m.seq=c.last_seq
-      WHERE orientation.channel_member($1,c.station) ORDER BY c.created_at,c.id`,[actor.personId]);
+      ORDER BY c.created_at,c.id`,[actor.personId]);
     return {channels:rows,unread:rows.reduce((n,c)=>n+c.unread,0)};
   }
   requireValue(validUuid(input.channelId),404,'Channel not found.');

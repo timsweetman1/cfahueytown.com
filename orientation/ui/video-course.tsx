@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import HomeScreenHint from './home-screen-hint';
 import LessonMedia,{preview,type MediaStep} from './lesson-media';
 import {CheckpointChoices,PhoneCheckpoint,holdCorrect,usePhoneLayout,type Feedback} from './checkpoint';
@@ -10,9 +10,14 @@ type Receipt={receipt:string;completed_at:string;acknowledgments:string[]};
 type Props={email:string;steps:Step[];names:string[];ack:string[];initial:number;cycle:number;cycleKey:string;version:string;signoff:Receipt|null;owner:boolean;onLogout:()=>void;paused?:boolean};
 const isMedia=(s:Step):s is MediaStep=>s.kind==='film'||s.kind==='lesson';
 export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKey,version,signoff,owner,onLogout,paused}:Props){
+ useEffect(()=>{
+  // Consume an invitation only on commit, never during a suspended render.
+  sessionStorage.removeItem('orientation-open-course');
+  const first=steps[initial];
+  return ()=>{if(first&&isMedia(first))first.openingClip?.cancel()};
+ },[initial,steps]);
  const [pos,setPos]=useState(initial),[home,setHome]=useState(()=>{
   const invited=sessionStorage.getItem('orientation-open-course')==='1';
-  sessionStorage.removeItem('orientation-open-course');
   return !invited&&initial<steps.length;
  });
  const [proof,setProof]=useState(signoff),[choice,choose]=useState<number|null>(null),[checks,check]=useState(ack.map(()=>false));
@@ -31,7 +36,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
  const stage=touchFirst&&!home&&!paused&&!!step&&isMedia(step)&&degraded!==mediaIndex;
  const ready=!!step&&!busy&&!feedback&&!(step.kind==='quiz'&&choice===null)&&!(step.kind==='finish'&&!checks.every(Boolean));
  const previous=previousClip(steps,pos);
- const stories=steps.map((s,i)=>({s,i})).filter(({s})=>s.module===step?.module&&s.kind!=='finish');
+ const stories=useMemo(()=>steps.map((s,i)=>({s,i})).filter(({s})=>s.module===step?.module&&s.kind!=='finish'),[steps,step?.module]);
  const current=stories.findIndex(({i})=>i===pos);
  function moveOn(){
   choose(null);setFeedback(null);setPos(nextPosition(steps,pos,reached.current));heading.current?.focus();

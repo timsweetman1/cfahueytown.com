@@ -53,6 +53,17 @@ export async function ensureShift(client,input){
   return {shift,written:0};
 }
 
+// Both parts of Today and Coverage use the same instant and snapshot.
+export async function shiftWindow(client,at=new Date()){
+  const {rows}=await client.query(`(SELECT ${columns} FROM orientation.training_shifts
+      WHERE starts_at<=$1 AND ends_at>$1)
+    UNION ALL (SELECT ${columns} FROM orientation.training_shifts
+      WHERE starts_at>$1 ORDER BY starts_at,label LIMIT 1)
+    ORDER BY "startsAt",label`,[at]);
+  const next=rows.at(-1)?.startsAt>at?rows.pop():null;
+  return {shift:rows,next};
+}
+
 // Shifts under way at an instant (there can be more than one).
 export async function shiftsAt(client,at=new Date()){
   return (await client.query(`SELECT ${columns} FROM orientation.training_shifts

@@ -14,6 +14,12 @@ for(const [name,video,migrated] of [['original',false,false],['migrated original
   const read=async()=> (await call(db,'course',{token})).body;
   const post=body=>call(db,'progress',{token,body:{cycleKey,...body}});
   const start=await read(),first=material.findIndex((s,i)=>i>=start.initial&&s.kind==='quiz');
+  const ownerRow=async()=> (await call(db,'owner',{token:owner})).body.rows.find(r=>r.email===email);
+  if(video){
+   // The older course already has progress. A fresh pin must start empty.
+   const row=await ownerRow();
+   assert.deepEqual([row.cycleKey,row.total,row.progress,row.missedSteps],[cycleKey,material.length,0,[]]);
+  }
   assert.equal(start.steps[first].answer,undefined);
   assert.equal(start.steps[first].explanation,undefined);
   for(let step=start.initial;step<first;step++)assert.equal((await post({step,id:randomUUID()})).body.next,step+1);
@@ -24,6 +30,7 @@ for(const [name,video,migrated] of [['original',false,false],['migrated original
   assert.equal(saved.status,200);
   assert.deepEqual(saved.body,{next:first+1,passed:false,answer,explanation:'Synthetic explanation.',signoff:null});
   assert.deepEqual((await post(miss)).body,saved.body);
+  assert.deepEqual((await post({...miss,answer})).body,{...saved.body,selected:miss.answer});
   assert.equal((await post({...miss,step:first+1})).status,409);
   const other=await post({...miss,id:randomUUID(),answer});
   assert.deepEqual(other.body,{...saved.body,selected:miss.answer});
@@ -35,7 +42,9 @@ for(const [name,video,migrated] of [['original',false,false],['migrated original
    assert.equal(Number(row.retries),1);assert.deepEqual(row.missedSteps,[first+1]);assert.equal(row.completed_at,null);
   }
   if(migrated){
-   const row=(await call(db,'owner',{token:owner})).body.rows.find(r=>r.email===email);
+   const row=await ownerRow();
+   assert.deepEqual([row.cycleKey,row.total,row.pinned,Number(row.retries)],[cycleKey,material.length,video,1]);
+   assert.equal('person_id' in row||'staff' in row,false);
    assert.equal(row.progress,first+1);assert.deepEqual(row.missedSteps,[first+1]);
    const audit=(await call(db,'admin',{token:owner,query:{action:'audit'}})).body.rows.filter(r=>r.id===miss.id);
    assert.equal(audit.length,1);

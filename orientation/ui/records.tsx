@@ -346,6 +346,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
     setSelected(next);
   }
   return <main className="rec">
+    <link rel="stylesheet" href={RECORDS_STYLES}/>
     <div className="rec-between">
       <a href="/orientation/owner">← Owner view</a>
       <button className="text-button" disabled={busy} onClick={copyLink}>Copy sign-in link</button>

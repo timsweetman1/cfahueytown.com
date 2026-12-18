@@ -6,7 +6,7 @@
 //   npm run staging:start     (after staging:up, db:migrate and db:seed; see docs/staging.md)
 import {landingHeaders,reviewGate,requireReviewPasscode} from './review-gate.mjs';
 export {requireReviewPasscode} from './review-gate.mjs';
-import {createReadStream} from 'node:fs';
+import {sendText,staticResponder} from './http-content.mjs';
 import {readFile,stat} from 'node:fs/promises';
 import http from 'node:http';
 import {extname,join,normalize,sep} from 'node:path';
@@ -74,7 +74,7 @@ async function staticFile(publicDir,pathname){
   try{
     let info=await stat(path);
     if(info.isDirectory()){path=join(path,'index.html');info=await stat(path)}
-    return info.isFile()?{path,size:info.size}:null;
+    return info.isFile()?{path,size:info.size,ino:info.ino,mtimeMs:info.mtimeMs}:null;
   }catch(error){if(['ENOENT','ENOTDIR'].includes(error.code))return null;throw error}
 }
 
@@ -119,60 +119,54 @@ export function parsePublicOrigin(value){
 }
 
 // Vercel's response helpers, on a plain Node response.
-function vercelResponse(res){
+function vercelResponse(req,res){
   res.status=code=>{res.statusCode=code;return res};
-  res.json=data=>{res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify(data));return res};
+  res.json=data=>{
+    res.setHeader('Content-Type','application/json; charset=utf-8');
+    return sendText(req,res,JSON.stringify(data));
+  };
   return res;
 }
 
 export function createStagingServer({getDb,publicDir=join(checkout,'public'),store=null,workerKey=null,publicOrigin=null,
   reviewPasscode=null,mailIntervalMs=3000,log=(...args)=>console.error(...args)}){
-  const root=normalize(publicDir);
+  const root=normalize(publicDir),sendFile=staticResponder();
   const gate=reviewPasscode===null?null:reviewGate({reviewPasscode,publicOrigin,landingStyle,log});
   async function api(req,res,url,query){
     const body=['POST','PUT','PATCH'].includes(req.method)?await readBody(req):undefined;
     await handle({method:req.method,query,headers:handlerHeaders(req.headers,{encrypted:!!req.socket.encrypted,publicOrigin}),body,socket:req.socket},
-      vercelResponse(res),getDb,async()=>store);
+      vercelResponse(req,res),getDb,async()=>store);
   }
   async function route(req,res){
     const url=new URL(req.url,'http://staging.invalid');
     const pathname=url.pathname;
     if(gate&&await gate(req,res,pathname))return;
     for(const [key,value] of headersFor(routes,pathname))res.setHeader(key,value);
+    if(gate&&pathname.startsWith('/orientation-ui/assets/'))res.setHeader('Cache-Control','private, max-age=31536000, immutable');
     if(store&&await store.serve(req,res,url))return;
     if(pathname==='/'||pathname==='/index.html'||pathname==='/staging'||pathname==='/staging/'){
       landingHeaders(res);
-      res.end(req.method==='HEAD'?undefined:landingPage(await roleLogins(await getDb()).catch(error=>{
+      return sendText(req,res,landingPage(await roleLogins(await getDb()).catch(error=>{
         // Before db:seed there is no role list yet; anything else is a real failure.
         if(error.code==='42P01')return [];throw error;
       })));
-      return;
     }
     if(stagingAssets[pathname]){
       const [text,type]=stagingAssets[pathname];
       res.setHeader('Content-Type',type);res.setHeader('Cache-Control','no-cache');
-      res.end(req.method==='HEAD'?undefined:text);return;
+      return sendText(req,res,text);
     }
     const redirect=redirectFor(routes,pathname);
     if(redirect){res.statusCode=redirect.status;res.setHeader('Location',redirect.location);res.end();return}
     if(pathname==='/api/orientation')return api(req,res,url,Object.fromEntries(url.searchParams));
     const file=await staticFile(root,pathname);
-    if(file&&(req.method==='GET'||req.method==='HEAD')){
-      res.setHeader('Content-Type',types[extname(file.path).toLowerCase()]||'application/octet-stream');
-      res.setHeader('Content-Length',file.size);
-      if(req.method==='HEAD'){res.end();return}
-      await new Promise((done,fail)=>{const s=createReadStream(file.path);s.on('error',fail);res.on('close',done);s.pipe(res)});
-      return;
-    }
+    if(file&&(req.method==='GET'||req.method==='HEAD'))
+      return sendFile(req,res,file,types[extname(file.path).toLowerCase()]||'application/octet-stream');
     const rewrite=rewriteFor(routes,pathname);
     if(rewrite?.pathname==='/api/orientation')return api(req,res,url,{...Object.fromEntries(url.searchParams),...rewrite.query});
     if(rewrite){
       const target=await staticFile(root,rewrite.pathname);
-      if(target){
-        res.setHeader('Content-Type',types[extname(target.path).toLowerCase()]||'application/octet-stream');
-        if(req.method==='HEAD'){res.end();return}
-        res.end(await readFile(target.path));return;
-      }
+      if(target)return sendFile(req,res,target,types[extname(target.path).toLowerCase()]||'application/octet-stream');
     }
     res.statusCode=404;res.setHeader('Content-Type','text/plain; charset=utf-8');res.end('Not found.');
   }
