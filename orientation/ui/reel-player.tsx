@@ -1,11 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {poster,type MediaStep} from './lesson-media';
-import {positionKey,swipeDirection,type Swipe} from './reel-nav';
-// Movement beyond this many pixels makes a press a drag: never a tap, never a hold.
-const slop=10;
+import {positionKey,pressDirection,slop,tapMs,type Swipe} from './reel-nav';
 export default function ReelPlayer({src,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe}:{src:string;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean}){
  const video=useRef<HTMLVideoElement>(null),alive=useRef(true),visible=useRef(true),hold=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>>(undefined),bumpTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
- const drag=useRef<{x:number;y:number;t:number;moved:boolean}|null>(null);
+ const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
  const [muted,setMuted]=useState(()=>sessionStorage.getItem('orientation-player-sound')!=='on');
  const [chip,setChip]=useState(()=>!sessionStorage.getItem('orientation-player-hint'));
  const [held,setHeld]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
@@ -24,14 +22,16 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(false),700);
  }
  function jump(index:number){const v=video.current;if(v?.readyState){v.currentTime=chapters[Math.max(0,Math.min(index,chapters.length-1))].start;setTime(v.currentTime);save()}}
- // A hold resumes, a still tap toggles sound, a drag may swipe; a cancelled pointer does nothing else.
+ // A hold only resumes, so letting go never also navigates; a cancelled pointer does nothing else.
+ // Full screen, a tap goes back (left third) or forward and a drag may swipe; elsewhere a still tap toggles sound.
  function release(end?:React.PointerEvent){
-  clearTimeout(timer.current);const d=drag.current;drag.current=null;
+  clearTimeout(timer.current);const d=drag.current,nav=callbacks.current.onSwipe;drag.current=null;
   if(hold.current){hold.current=false;setHeld(false);if(end)void play();return}
   if(!end||!d)return;
-  if(!d.moved){sound();return}
-  const direction=swipeDirection(end.clientX-d.x,end.clientY-d.y,end.timeStamp-d.t);
-  if(direction&&!callbacks.current.onSwipe?.(direction)){setBump(true);clearTimeout(bumpTimer.current);bumpTimer.current=setTimeout(()=>setBump(false),350)}
+  if(!nav){sound();return}
+  const box=end.currentTarget.getBoundingClientRect();
+  const direction=pressDirection(end.clientX-d.x,end.clientY-d.y,end.timeStamp-d.t,d.far,end.clientX-box.left,box.width);
+  if(direction&&!nav(direction)){setBump(true);clearTimeout(bumpTimer.current);bumpTimer.current=setTimeout(()=>setBump(false),350)}
  }
  // Overlay captions for the full-screen layout, which stay readable while held.
  useEffect(()=>{callbacks.current.onCue(captions?cue:'')},[cue,captions]);
@@ -58,8 +58,8 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   if(e.key==='ArrowLeft')jump(index-1);if(e.key==='ArrowRight')jump(index+1);
  }}>
   <video ref={video} src={src} poster={poster} playsInline muted={muted} autoPlay preload="metadata"
-   onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,moved:false};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},250)}}
-   onPointerMove={e=>{const d=drag.current;if(onSwipe&&d&&!d.moved&&!hold.current&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>slop){d.moved=true;clearTimeout(timer.current)}}}
+   onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},tapMs)}}
+   onPointerMove={e=>{const d=drag.current;if(onSwipe&&d&&!hold.current){d.far=Math.max(d.far,Math.hypot(e.clientX-d.x,e.clientY-d.y));if(d.far>slop)clearTimeout(timer.current)}}}
    onPointerUp={e=>release(e)} onPointerCancel={()=>release()} onContextMenu={e=>e.preventDefault()}
    onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
    onTimeUpdate={()=>{setTime(video.current?.currentTime||0);save()}} onPause={save}
@@ -67,8 +67,9 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
    <track kind="captions" src={'/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions'} srcLang="en" label="English" default/>
   </video>
   <div className="segments">{chapters.map((c,i)=><button key={c.start} aria-label={'Chapter '+(i+1)+': '+c.title} onClick={()=>jump(i)}><span><i style={{width:Math.max(0,Math.min(100,(time-c.start)/((chapters[i+1]?.start||step.duration)-c.start)*100))+'%'}}/></span></button>)}</div>
-  {chip&&<span className="sound-chip">Tap for sound</span>}
-  <div className="reel-rail"><button aria-label={muted?'Unmute':'Mute'} onClick={sound}>{muted?'🔇':'🔊'}</button>
+  {chip&&!onSwipe&&<span className="sound-chip">Tap for sound</span>}
+  {/* Full screen a tap navigates, so sound has its own labelled button; aria-pressed means sound is on. */}
+  <div className="reel-rail"><button className="speaker" aria-label={muted?'Unmute':'Mute'} aria-pressed={!muted} onClick={sound}>{muted?'🔇':'🔊'}<span aria-hidden="true">{muted?'Unmute':'Mute'}</span></button>
    <button aria-label={captions?'Captions off':'Captions on'} aria-pressed={captions} onClick={()=>{setCaptions(!captions);if(video.current?.textTracks[0])video.current.textTracks[0].mode=captions?'hidden':'showing'}}>CC</button>
    <button aria-label="Transcript" onClick={e=>onTranscript(e.currentTarget)}>≡</button></div>
   {flash&&<span className="sound-flash" aria-hidden="true">{muted?'🔇':'🔊'}</span>}
