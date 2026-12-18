@@ -1,19 +1,53 @@
-import {cp, mkdir, readdir, readFile, writeFile, rm} from 'node:fs/promises';
-import {build} from 'esbuild';
-await rm('public/orientation-ui',{recursive:true,force:true});
-await mkdir('public/orientation-ui',{recursive:true});
+import {cp,mkdir,readdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {build,transform} from 'esbuild';
+
+const out='public/orientation-ui';
+await rm(out,{recursive:true,force:true});
+await mkdir(out+'/assets',{recursive:true});
 for (const item of await readdir('.', {withFileTypes:true})) {
   if ((item.isFile() && /\.(html|css|js|png|jpg|jpeg|svg|ico|webmanifest|txt|xml)$/i.test(item.name))
       || ['assets','css','roles'].includes(item.name)) {
     await cp(item.name,'public/'+item.name,{recursive:true});
   }
 }
-await cp('orientation/ui/staff/staff.css','public/orientation-ui/staff.css');
-await cp('orientation/ui/index.html','public/orientation-ui/index.html');
-await writeFile('public/orientation-ui/course.css',(await Promise.all(
-  ['globals','records','receipt'].map(name=>readFile('orientation/ui/'+name+'.css','utf8')))).join('\n'));
-const result=await build({entryPoints:{app:'orientation/ui/main.tsx'}, outdir:'public/orientation-ui', bundle:true,
-  format:'esm', splitting:true, metafile:true,
-  minify:true, jsx:'automatic', define:{'process.env.NODE_ENV':'"production"'}});
 
-await writeFile('public/orientation-ui/meta.json',JSON.stringify(result.metafile));
+async function stylesheet(name,...sources){
+  const source=(await Promise.all(sources.map(path=>readFile('orientation/ui/'+path+'.css','utf8')))).join('\n');
+  const {code}=await transform(source,{loader:'css',minify:true});
+  const hash=createHash('sha256').update(code).digest('hex').slice(0,16);
+  const path='/orientation-ui/assets/'+name+'-'+hash+'.css';
+  await writeFile('public'+path,code);
+  return path;
+}
+const [course,staff,records]=await Promise.all([
+  stylesheet('course','globals','receipt'),stylesheet('staff','staff/staff'),stylesheet('records','records')
+]);
+const {metafile}=await build({
+  entryPoints:{app:'orientation/ui/boot.ts'},outdir:out,bundle:true,format:'esm',splitting:true,metafile:true,
+  entryNames:'assets/[name]-[hash]',chunkNames:'assets/[name]-[hash]',
+  minify:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"',
+    STAFF_STYLES:JSON.stringify(staff),RECORDS_STYLES:JSON.stringify(records)}
+});
+
+// Discover shared chunks from the actual graph. Never preload a conditional
+// screen (staff, owner, records, admin or either course) into every session.
+const outputs=metafile.outputs;
+const entry=file=>Object.keys(outputs).find(path=>outputs[path].entryPoint==='orientation/ui/'+file);
+const preloads=new Set();
+function preload(path){
+  if(preloads.has(path))return;
+  preloads.add(path);
+  for(const dep of outputs[path].imports)if(dep.kind!=='dynamic-import')preload(dep.path);
+}
+const app=entry('boot.ts');
+preload(app);
+preload(entry('main.tsx'));
+preloads.delete(app);
+const url=path=>path.slice('public'.length);
+const links=[...preloads].map(path=>`<link rel="modulepreload" href="${url(path)}">`).join('');
+const html=(await readFile('orientation/ui/index.html','utf8'))
+  .replace('/orientation-ui/course.css',course).replace('/orientation-ui/app.js',url(app))
+  .replace('</head>',links+'</head>');
+await writeFile(out+'/index.html',html);
+await writeFile(out+'/meta.json',JSON.stringify(metafile));

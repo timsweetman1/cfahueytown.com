@@ -453,3 +453,59 @@ test('reviewer unlock locks process-wide after ten failures and resets after ten
   now+=10*60*1000;
   assert.equal((await unlock(app)).status,200);
 });
+
+test('gzip and revalidation are limited to the right representations',async t=>{
+  const {mkdir,writeFile}=await import('node:fs/promises');
+  const root=mkdtempSync(join(tmpdir(),'orientation-static-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const dir=join(root,'orientation-ui','assets');
+  await mkdir(dir,{recursive:true});
+  const text='/* Synthetic static asset */\n'.repeat(40);
+  for(const name of ['app-ABCDEF12.js','course-ABCDEF12.css'])await writeFile(join(dir,name),text);
+  await writeFile(join(root,'orientation-ui','index.html'),'<main>'+text+'</main>');
+  stagingEnv(t);
+  const db=await marked(t,'pglite');
+  await migrate(db);await seed(db);
+  const app=await listen(t,{publicDir:root,getDb:async()=>db});
+  const gzip={'accept-encoding':'gzip'};
+  for(const name of ['app-ABCDEF12.js','course-ABCDEF12.css']){
+    const path='/orientation-ui/assets/'+name;
+    const encoded=await app.request(path,{headers:gzip});
+    assert.equal(encoded.headers.get('content-encoding'),'gzip');
+    assert.equal(encoded.headers.get('cache-control'),'public, max-age=31536000, immutable');
+    assert.match(encoded.headers.get('vary'),/Accept-Encoding/i);
+    assert.ok(Number(encoded.headers.get('content-length'))<text.length);
+    assert.equal(await encoded.text(),text);
+    const tag=encoded.headers.get('etag');
+    assert.ok(tag);
+    const plain=await app.request(path,{headers:{'accept-encoding':'gzip;q=0, *;q=1'}});
+    assert.equal(plain.headers.get('content-encoding'),null);
+    assert.equal(await plain.text(),text);
+    const head=await app.request(path,{headers:gzip,method:'HEAD'});
+    assert.equal(head.headers.get('content-length'),encoded.headers.get('content-length'));
+    assert.equal(await head.text(),'');
+    const same=await app.request(path,{headers:{...gzip,'if-none-match':tag}});
+    assert.equal(same.status,304);assert.equal(await same.text(),'');
+    const since={'if-modified-since':encoded.headers.get('last-modified')};
+    assert.equal((await app.request(path,{headers:since})).status,304);
+    assert.equal((await app.request(path,{headers:{...since,'if-none-match':'"different"'}})).status,200);
+  }
+  const cookie=await signInAs(app,stagingPeople.find(p=>p.role==='learner').email);
+  const headers={...gzip,'if-none-match':'*'};
+  for(const path of ['/orientation/start','/orientation/service/course','/orientation/service/state?open=start']){
+    const result=await app.request(path,{cookie,headers});
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('cache-control'),'private, no-store');
+    assert.equal(result.headers.get('etag'),null);
+    assert.equal(result.headers.get('content-encoding'),'gzip');
+    if(path.includes('service')){
+      assert.match(result.headers.get('vary'),/Cookie/);
+      assert.match(result.headers.get('vary'),/Accept-Encoding/);
+      const body=await result.json();assert.equal((body.course??body).steps.length,61);
+    }else assert.equal(await result.text(),'<main>'+text+'</main>');
+  }
+  const owner=await signInAs(app,stagingPeople.find(p=>p.role==='owner').email);
+  const open=async cookie=>(await app.request('/orientation/service/state?open=start',{cookie})).json();
+  assert.equal((await open(owner)).course,undefined);
+  assert.deepEqual(await open(),{user:null});
+});

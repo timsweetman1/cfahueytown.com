@@ -18,6 +18,15 @@ const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
 const managerOnly='Manager sign-in required.';
+async function courseFor(db,user,access){
+  const owner=access.capabilities.has('roster.read');
+  const pin=await pinnedVersion(db,user.email);
+  if(pin)return {...await versionedCourse(db,user.email,pin),owner};
+  const [result,round]=await Promise.all([course(db),currentCycle(db,user.email,version)]);
+  const initial=await baseline(db,user.email,round.cycleKey);
+  const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
+  return {...result.public,...round,version,initial,signoff,owner};
+}
 // `getStore` returns the private media store, or null where none is configured.
 export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Cache-Control','private, no-store');
@@ -70,8 +79,17 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     }
     const {user,access=null}=await sessionAccess(db,token);
     // A learner's state names no staff route and carries no staff counts.
-    if(op==='state')return send(res,200,{user:access&&{email:user.email,manager:access.capabilities.has('roster.read'),
-      capabilities:[...access.capabilities].sort(),home:access.home}});
+    if(op==='state'){
+      const session=access&&{email:user.email,manager:access.capabilities.has('roster.read'),
+        capabilities:[...access.capabilities].sort(),home:access.home};
+      // Only the course and learner landing routes opt in. Keep the normal
+      // state response small and never include a media link or an answer key.
+      const open=req.query.open;
+      const learner=session&&!session.manager&&!access.capabilities.has('training.observe')&&!access.capabilities.has('training.lead');
+      if(session&&(open==='course'||(open==='start'&&learner)))
+        return send(res,200,{user:session,course:await courseFor(db,user,access)});
+      return send(res,200,{user:session});
+    }
     requireValue(access,401,'Sign in to continue.');
     // Station training. GET ops read their parameters from the query string.
     if(Object.hasOwn(trainingOps,op))return send(res,200,await training(db,user,access,op,method==='GET'?req.query:input));
@@ -105,21 +123,14 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       return send(res,200,job.id?await dispatchInvitation(db,job):job);
     }
     // A learner pinned to a newer version takes it; everyone else takes 2026-11-16.1 exactly as before.
-    const pin=['course','progress','media'].includes(op)?await pinnedVersion(db,user.email):null;
-    if(op==='course'&&pin)return send(res,200,{...await versionedCourse(db,user.email,pin),owner:access.capabilities.has('roster.read')});
+    if(op==='course')return send(res,200,await courseFor(db,user,access));
+    const pin=['progress','media'].includes(op)?await pinnedVersion(db,user.email):null;
     if(op==='progress'&&pin)return send(res,200,await versionedProgress(db,user.email,pin,input));
     if(op==='media'&&req.query.version!==undefined){
       const media=await versionedMedia(db,user.email,pin,req.query,await getStore());
       if(media.json)return send(res,200,media.json);
       res.setHeader('Content-Type',media.type);res.setHeader('Content-Length',media.bytes.length);
       return res.status(200).end(media.bytes);
-    }
-    if(op==='course'){
-      const result=await course(db);
-      const round=await currentCycle(db,user.email,version);
-      const initial=await baseline(db,user.email,round.cycleKey);
-      const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
-      return send(res,200,{...result.public,...round,version,initial,signoff,owner:access.capabilities.has('roster.read')});
     }
     if(op==='progress')return send(res,200,await progress(db,user.email,input));
     const file=req.query.file;

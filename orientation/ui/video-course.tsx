@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import HomeScreenHint from './home-screen-hint';
 import LessonMedia,{preview,type MediaStep} from './lesson-media';
 import {pressDirection,canAutoAdvance,segmentState,nextPosition,positionKey,previousClip,type Swipe} from './reel-nav';
@@ -16,9 +16,14 @@ function useMatches(query:string){
  return matches;
 }
 export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKey,version,signoff,owner,onLogout,paused}:Props){
+ useEffect(()=>{
+  // Consume an invitation only on commit, never during a suspended render.
+  sessionStorage.removeItem('orientation-open-course');
+  const first=steps[initial];
+  return ()=>{if(first&&isMedia(first))first.openingClip?.cancel()};
+ },[initial,steps]);
  const [pos,setPos]=useState(initial),[home,setHome]=useState(()=>{
   const invited=sessionStorage.getItem('orientation-open-course')==='1';
-  sessionStorage.removeItem('orientation-open-course');
   return !invited&&initial<steps.length;
  });
  const [proof,setProof]=useState(signoff),[choice,choose]=useState<number|null>(null),[checks,check]=useState(ack.map(()=>false));
@@ -39,7 +44,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
  const ready=!!step&&!busy&&!replaying&&!(step.kind==='quiz'&&choice===null)&&!(step.kind==='finish'&&!checks.every(Boolean));
  // Checkpoints are separate cards on phones; back returns to their preceding clip.
  const previous=previousClip(steps,pos);
- const stories=steps.map((s,i)=>({s,i})).filter(({s})=>s.module===step?.module&&s.kind!=='finish');
+ const stories=useMemo(()=>steps.map((s,i)=>({s,i})).filter(({s})=>s.module===step?.module&&s.kind!=='finish'),[steps,step?.module]);
  const current=stories.findIndex(({i})=>i===pos);
  async function advance(answer=choice){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');

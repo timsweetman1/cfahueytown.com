@@ -23,7 +23,7 @@ export default function Admin({capabilities}:{capabilities:string[]}){
    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='orientation-audit.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){setError((e as Error).message)}
  }
- return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav><a href="/orientation/coverage">Coverage</a><a href="/orientation/owner">Owner view</a></nav>
+ return <main className="staff"><link rel="stylesheet" href={STAFF_STYLES}/><nav><a href="/orientation/coverage">Coverage</a><a href="/orientation/owner">Owner view</a></nav>
  <h1>Administration</h1>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
  <div className="fields"><label>Change reason<input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label></div>
  <section><h2>Grants</h2>{mayGrant?<><form className="fields" onSubmit={e=>{e.preventDefault();write('grants',{action:'grant',email,role})}}>

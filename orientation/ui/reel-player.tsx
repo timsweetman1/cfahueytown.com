@@ -1,7 +1,8 @@
-import {useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {poster,type MediaStep} from './lesson-media';
 import {positionKey,pressDirection,slop,tapMs,type Swipe} from './reel-nav';
-export default function ReelPlayer({src,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe,onEnded,onProgress}:{src:string;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void}){
+export default function ReelPlayer({src,prepared,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe,onEnded,onProgress}:{src:string;prepared?:HTMLVideoElement;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void}){
+ const surface=useRef<HTMLDivElement>(null);
  const video=useRef<HTMLVideoElement>(null),alive=useRef(true),visible=useRef(true),hold=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>>(undefined),bumpTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
  const [muted,setMuted]=useState(()=>sessionStorage.getItem('orientation-player-sound')!=='on');
@@ -12,7 +13,7 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
  useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
  const key=positionKey(version,step.step);
  const chapters=step.chapters||[{start:0,title:step.title}];
- const callbacks=useRef({onDone,onError,onCaptionsError,onCue,onSwipe});callbacks.current={onDone,onError,onCaptionsError,onCue,onSwipe};
+ const callbacks=useRef({onDone,onError,onCaptionsError,onCue,onSwipe,onProgress,onEnded});callbacks.current={onDone,onError,onCaptionsError,onCue,onSwipe,onProgress,onEnded};
  const save=()=>{const v=video.current;if(v?.readyState&&sessionStorage.getItem('orientation-player-hint'))sessionStorage.setItem(key,String(v.currentTime))};
  async function play(){
   const v=video.current;if(!v||document.hidden||!visible.current)return;
@@ -39,9 +40,31 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
  }
  // Overlay captions for the full-screen layout, which stay readable while held.
  useEffect(()=>{callbacks.current.onCue(captions?cue:'')},[cue,captions]);
- useEffect(()=>{
-  alive.current=true;sessionStorage.setItem('orientation-player-hint','1');const v=video.current!;
-  const track=v.querySelector('track')!;
+ // Adopt the already-authorized, detached element instead of making a
+ // second request for a private, non-cacheable video.
+ useLayoutEffect(()=>{
+  alive.current=true;sessionStorage.setItem('orientation-player-hint','1');
+  const v=video.current=prepared||document.createElement('video');
+  v.preload='metadata';v.playsInline=true;v.poster=poster;v.muted=muted;
+  const track=document.createElement('track');
+  track.kind='captions';track.srclang='en';track.label='English';track.default=true;
+  track.src='/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions';
+  v.append(track);
+  const metadata=()=>{
+   const saved=Number(sessionStorage.getItem(key));
+   const at=replay?0:Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));
+   if(at)v.currentTime=at;
+   track.track.mode=captions?'showing':'hidden';
+  };
+  v.onloadedmetadata=metadata;
+  v.ontimeupdate=()=>{const c=callbacks.current;if(c.onSwipe)c.onProgress(v.currentTime/v.duration);else setTime(v.currentTime);save()};
+  v.onpause=save;
+  v.onended=()=>{const c=callbacks.current;c.onProgress(1);c.onDone();c.onEnded()};
+  v.onerror=()=>{if(alive.current)callbacks.current.onError()};
+  if(!prepared)v.src=src;
+  else if(v.readyState)metadata();
+  surface.current!.prepend(v);
+  v.autoplay=true;
   const trackError=()=>callbacks.current.onCaptionsError();
   const cues=()=>setCue(Array.from(track.track.activeCues||[]).map(c=>(c as VTTCue).text).join('\n'));
   track.addEventListener('error',trackError);track.track.addEventListener('cuechange',cues);
@@ -49,7 +72,13 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   const observer=new IntersectionObserver(entries=>{visible.current=entries[0].isIntersecting;if(!visible.current){v.pause();save()} });observer.observe(v);
   document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',save);
   void play();
-  return ()=>{save();alive.current=false;clearTimeout(timer.current);clearTimeout(flashTimer.current);clearTimeout(bumpTimer.current);callbacks.current.onCue('');observer.disconnect();track.removeEventListener('error',trackError);track.track.removeEventListener('cuechange',cues);document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',save);v.pause();v.removeAttribute('src');track.removeAttribute('src');v.load()};
+  return ()=>{
+   save();alive.current=false;clearTimeout(timer.current);clearTimeout(flashTimer.current);clearTimeout(bumpTimer.current);
+   callbacks.current.onCue('');observer.disconnect();track.removeEventListener('error',trackError);track.track.removeEventListener('cuechange',cues);
+   document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',save);
+   v.onpause=v.onended=v.onerror=v.ontimeupdate=v.onloadedmetadata=null;
+   v.pause();v.removeAttribute('src');track.removeAttribute('src');v.load();v.remove();
+  };
  },[src]);
  // The current manifest has no checkpoint explanation cue mapping: replay the whole clip.
  useEffect(()=>{if(replay){const v=video.current;if(v){v.currentTime=0;void play()}}},[replay]);
@@ -61,16 +90,10 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   if(e.key===' ')v.paused?void play():v.pause();
   if(e.key==='ArrowLeft')jump(index-1);if(e.key==='ArrowRight')jump(index+1);
  }}>
-  <div className="reel-surface" onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},tapMs)}}
+  <div ref={surface} className="reel-surface" onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},tapMs)}}
    onPointerMove={e=>{const d=drag.current;if(onSwipe&&d&&!hold.current){d.far=Math.max(d.far,Math.hypot(e.clientX-d.x,e.clientY-d.y));if(d.far>slop)clearTimeout(timer.current)}}}
    onPointerUp={e=>release(e)} onPointerCancel={()=>release()} onContextMenu={e=>e.preventDefault()}
 >
-  <video ref={video} src={src} poster={poster} playsInline muted={muted} autoPlay preload="metadata"
-   onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=replay?0:Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
-   onTimeUpdate={()=>{const v=video.current!;setTime(v.currentTime);onProgress(v.currentTime/v.duration);save()}} onPause={save}
-   onEnded={()=>{onProgress(1);onDone();onEnded()}} onError={e=>{if(e.target===e.currentTarget&&alive.current)onError()}}>
-   <track kind="captions" src={'/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions'} srcLang="en" label="English" default/>
-  </video>
   {onSwipe&&[-1,1].map(d=><button key={d} className={'story-zone '+(d<0?'left':'right')} aria-label={d<0?'Previous clip':'Next clip'} onClick={e=>{if(e.detail===0){dismiss();onSwipe(d as Swipe)}}}/>)}
   </div>
   {!onSwipe&&<div className="segments">{chapters.map((c,i)=><button key={c.start} aria-label={'Chapter '+(i+1)+': '+c.title} onClick={()=>jump(i)}><span><i style={{width:Math.max(0,Math.min(100,(time-c.start)/((chapters[i+1]?.start||step.duration)-c.start)*100))+'%'}}/></span></button>)}</div>}
