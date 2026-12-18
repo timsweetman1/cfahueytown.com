@@ -4,7 +4,7 @@ const base='/orientation';
 // Specific routes precede the existing learner fallback.
 export function matchRoute(path:string){
   const normalized=path.replace(/\/$/,'');
-  for(const route of ['coverage','admin','owner','inbox','thread','channels','channel','handoffs','messages'] as const)if(normalized===base+'/'+route)return route;
+  for(const route of ['dashboard','coverage','admin','owner','inbox','thread','channels','channel','handoffs','messages'] as const)if(normalized===base+'/'+route)return route;
   if(normalized===base+'/today')return 'today';
   if(normalized===base+'/board')return 'board';
   if(normalized===base+'/assignment')return 'assignment';

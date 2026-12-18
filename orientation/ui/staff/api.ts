@@ -5,4 +5,4 @@ export async function api(op:string,input?:object){
  return data;
 }
 export type Step={key:string;title:string;level:number|null};
-export type Card={id:string;person:{name:string};station:{title:string};steps:Step[];stage:string;position:number;rev:number};
+export type Card={id:string;approved?:{at:string}|null;person:{name:string};station:{title:string};steps:Step[];stage:string;position:number;rev:number};
