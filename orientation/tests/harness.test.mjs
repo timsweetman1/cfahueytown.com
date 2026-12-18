@@ -367,7 +367,7 @@ test('reviewer unlock rejects wrong passcodes and unlocks role selection and sta
   assert.equal(wrong.status,401);assert.equal(wrong.headers.get('set-cookie'),null);
   assert.match(await wrong.text(),/That passcode didn't work\./);
   const right=await unlock(app);
-  assert.equal(right.status,303);assert.equal(right.headers.get('location'),'/');
+  assert.equal(right.status,200);assert.equal(right.headers.get('location'),null);assert.match(await right.clone().text(),/http-equiv="refresh" content="0;url=\/"/);
   const header=right.headers.get('set-cookie');
   for(const flag of ['HttpOnly','Path=/','SameSite=Lax','Max-Age=43200'])assert(header.includes(flag));
   assert(!header.includes('Secure'));assert(!header.includes(reviewPasscode));
@@ -407,7 +407,7 @@ test('reviewer unlock refuses cross-origin forms, bounds the body and secures pu
   });
   assert.equal(chunked,413);
   const right=await unlock(app,reviewPasscode,{headers:{origin:publicOrigin}});
-  assert.equal(right.status,303);assert.match(right.headers.get('set-cookie'),/; Secure/);
+  assert.equal(right.status,200);assert.match(right.headers.get('set-cookie'),/; Secure/);
 });
 
 test('reviewer start check refuses exposed servers without a strong passcode',async()=>{
@@ -451,5 +451,5 @@ test('reviewer unlock locks process-wide after ten failures and resets after ten
   const other=await listen(t,{reviewPasscode,getDb:()=>assert.fail('No database needed')});
   assert.equal((await unlock(other)).status,429);
   now+=10*60*1000;
-  assert.equal((await unlock(app)).status,303);
+  assert.equal((await unlock(app)).status,200);
 });
