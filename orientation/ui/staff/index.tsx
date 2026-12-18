@@ -5,6 +5,10 @@ import Observe from './observe';
 import Board from './board';
 import {CardLink} from './cards';
 
+import Inbox from './inbox';
+import Conversation from './conversation';
+import Channels from './channels';
+import Handoffs from './handoffs';
 function Today(){
  const [data,setData]=useState<any>(),[error,setError]=useState('');
  useEffect(()=>{api('today').then(setData).catch(e=>setError(e.message))},[]);
@@ -15,5 +19,5 @@ function Today(){
 }
 export default function Staff({route,email}:{route:string;email:string}){
  useEffect(()=>restore(email),[email]);
- return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav aria-label="Training"><a href="/orientation/today">Today</a><a href="/orientation/board">Station board</a><a href="/orientation/course">My orientation</a></nav><p className="eyebrow">Staff only</p>{route==='board'?<Board/>:route==='assignment'?<Observe/>:<Today/>}</main>;
+ return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav aria-label="Training"><a href="/orientation/today">Today</a><a href="/orientation/board">Station board</a><a href="/orientation/inbox">Inbox</a><a href="/orientation/channels">Channels</a><a href="/orientation/handoffs">Handoffs</a><a href="/orientation/course">My orientation</a></nav><p className="eyebrow">Staff only</p>{route==='inbox'?<Inbox/>:route==='thread'?<Conversation/>:route==='channels'?<Channels/>:route==='channel'?<Conversation channel/>:route==='handoffs'?<><h1>Staff handoffs</h1><Handoffs/></>:route==='board'?<Board/>:route==='assignment'?<Observe/>:<Today/>}</main>;
 }
