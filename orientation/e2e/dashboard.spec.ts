@@ -1,8 +1,50 @@
 import {test,expect} from '@playwright/test';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {login,cards,headers} from './trainer-helpers';
+import {get,sharedCard} from './comms-helpers';
+
+test('C03: staff search finds the canary while learner dashboard and audit CSV do not',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
+ await login(page);
+ const card=await sharedCard(page);
+ const {channels}=await get(page,'channels');
+ const channel=channels.find((c:any)=>c.station===card.station.id);
+ const commandId=crypto.randomUUID(),canary='synthetic-staff-search-'+crypto.randomUUID();
+ const leaks:string[]=[];
+ page.on('console',message=>{if(message.text().includes(canary))leaks.push('console')});
+ page.on('request',request=>{
+  if([request.url(),request.postData()].some(value=>value?.includes(canary)))leaks.push('request');
+ });
+ const sent=await page.request.post('/orientation/service/channelSend',{headers,
+  data:{commandId,channelId:channel.id,expectedRev:channel.expectedRev,body:canary}});
+ expect(sent.ok()).toBe(true);
+ await page.goto('/orientation/dashboard');
+ await page.getByRole('searchbox').fill(canary);
+ const results=page.getByRole('region',{name:'Message search results'});
+ await expect(results.getByRole('link',{name:canary,exact:true})).toBeVisible();
+
+ await login(page,'maya@example.invalid');
+ await page.goto('/orientation/dashboard');
+ await expect(page.getByRole('heading',{name:'Not found'})).toBeVisible();
+ await expect(page.getByRole('searchbox')).toHaveCount(0);
+ await expect(page.locator('body')).not.toContainText(canary);
+ await page.goto('/orientation/messages');
+ await expect(page.locator('.comms-list a').first()).toBeVisible();
+ await expect(page.getByRole('searchbox')).toHaveCount(0);
+ await expect(page.locator('body')).not.toContainText(canary);
+
+ await login(page,'owner@example.invalid');
+ await page.goto('/orientation/admin');
+ const download=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download audit CSV'}).click();
+ const file=await download;
+ const csv=await readFile(await file.path(),'utf8');
+ expect(csv).toContain(commandId);
+ expect(csv).not.toContain(canary);
+ expect(leaks).toEqual([]);
+});
 
 test('desktop counts, keyboard, scoped search and docked staff channel',async({page},info)=>{
  await page.setViewportSize({width:1440,height:900});

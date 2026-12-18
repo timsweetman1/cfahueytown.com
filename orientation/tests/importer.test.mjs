@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {planImport} from '../server/template-plan.js';
 import {importTemplates,previewImport} from '../server/templates.js';
-import {ids,restrictedCanary,syntheticBoard,syntheticInventory} from '../../staging/synthetic-board.mjs';
+import {ids,restrictedCanary,syntheticBoard,syntheticId,syntheticInventory} from '../../staging/synthetic-board.mjs';
 import {freshPostgres,postgresSkip} from './support/postgres.mjs';
 import {count,observe,read,revOf,stations,trainingDatabase,write} from './support/training.mjs';
 import {migrate} from '../server/migrate.js';
@@ -152,6 +152,46 @@ test('rename, reorder and retire each write a new draft version, and an old assi
   const fresh=await cardOf(ctx,next.body.assignment.id,'riley');
   assert.deepEqual([fresh.station.version,fresh.sections[0].steps.map(s=>s.key),stepIn(fresh,sourceKeys[0]).title],
     [3,[...sourceKeys].reverse(),'Synthetic register step 1 renamed']);
+});
+
+test('B03: a same-title copy keeps distinct source identities across edits and reimport',async t=>{
+  const {db}=await trainingDatabase(t,{training:false});
+  const board=syntheticBoard(),cards=board.templates.lists[0].cards;
+  const original=cards.find(c=>c.importId===ids.card.hosting);
+  const readSource=async id=>(await db.query(
+    'SELECT import_id,version_id,version,body FROM orientation.training_latest WHERE import_id=$1',[id])).rows[0];
+  await importTemplates(db,planImport(board));
+  const before=await readSource(original.importId),list=await readSource(ids.checklist.hosting);
+
+  // A copy has fresh source IDs even when every title matches. The fixture
+  // also has a repeated kitchen card with identical IDs, which stays deduped.
+  const copy=structuredClone(original),[checklist]=copy.checklists;
+  copy.importId=syntheticId('card','hosting-copy');
+  checklist.importId=syntheticId('checklist','hosting-copy');
+  checklist.steps.forEach((s,i)=>{s.importId=ids.step('hosting-copy',i+1)});
+  cards.push(copy);
+  board.map.templates.push({...board.map.templates.find(c=>c.importId===original.importId),importId:copy.importId});
+  board.decisions.stations.push({checklist:checklist.importId});
+  const imported=await importTemplates(db,planImport(board));
+  assert.equal(imported.counts.duplicateCards,1);
+  assert.deepEqual(changes(imported),['create checklist 0->1','create station 0->1','create template 0->1']);
+  const copied=await readSource(copy.importId),copiedList=await readSource(checklist.importId);
+  assert.notEqual(copied.version_id,before.version_id);
+  assert.deepEqual(copied.body.checklists,[checklist.importId]);
+  assert.equal(copiedList.body.template,copy.importId);
+  assert.deepEqual(copiedList.body.steps.map(s=>s.key),checklist.steps.map(s=>s.importId));
+  assert.ok(copiedList.body.steps.every(s=>!list.body.steps.some(old=>old.key===s.key)));
+
+  checklist.steps[0].title+=' edited copy';
+  assert.deepEqual(changes(await importTemplates(db,planImport(board))),['version checklist 1->2','version station 1->2']);
+  const edited=await readSource(checklist.importId);
+  assert.equal(edited.version,2);
+  assert.equal(edited.body.steps[0].key,copiedList.body.steps[0].key);
+  assert.equal((await importTemplates(db,planImport(board))).written,0);
+  assert.deepEqual(await readSource(copy.importId),copied);
+  assert.deepEqual(await readSource(checklist.importId),edited);
+  assert.deepEqual(await readSource(original.importId),before);
+  assert.deepEqual(await readSource(ids.checklist.hosting),list);
 });
 
 test('E9: Shakes v2 names curbside for the owner to review, and a sign-off on v1 keeps the old wording (B03)',async t=>{

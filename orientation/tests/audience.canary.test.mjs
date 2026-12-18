@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {count,read,steps,stations,trainingDatabase,write} from './support/training.mjs';
+import {deliverNotifications} from '../server/notifications.js';
+import {sinkEntries} from '../server/staging.js';
+
+async function checkAudit(db,tokens,commandId,canary){
+  const query={action:'audit'};
+  for(const who of ['maya','admin'])assert.equal((await read(db,tokens[who],'admin',query)).status,403);
+  const audit=await read(db,tokens.owner,'admin',query);
+  assert.equal(audit.status,200);
+  assert.ok(audit.body.rows.some(row=>row.id===commandId));
+  assert.ok(!JSON.stringify(audit.body).includes(canary));
+}
 
 test('C03: handoff canary never enters learner responses, unread counts, previews or logs',async t=>{
   const {db,tokens,people,assignments}=await trainingDatabase(t);
@@ -50,6 +61,12 @@ test('C03: handoff canary never enters learner responses, unread counts, preview
   }
   const after=await responses();
   assert.deepEqual(after,before);
+  await checkAudit(db,tokens,request.commandId,canary);
+  await deliverNotifications(db);
+  const {entries}=await sinkEntries(db);
+  assert.ok(entries.some(e=>e.template==='handoff'&&e.recipientId===people.jo));
+  assert.ok(!entries.some(e=>e.template==='handoff'&&e.recipientId===people.maya));
+  assert.ok(!JSON.stringify(entries).includes(canary));
   assert.ok(!JSON.stringify(after).includes(canary));
   assert.ok(!JSON.stringify(after).includes(handoff.id));
   assert.ok(!JSON.stringify(logs).includes(canary));
@@ -61,8 +78,6 @@ test('C03: handoff canary never enters learner responses, unread counts, preview
 
 
 test('C03: staff channel canary never enters learner responses, counts, previews, sink or logs',async t=>{
-  const {deliverNotifications}=await import('../server/notifications.js');
-  const {sinkEntries}=await import('../server/staging.js');
   const {db,tokens,people,assignments}=await trainingDatabase(t);
   const canary='Synthetic channel canary '+randomUUID(),logs=[];
   for(const method of ['log','warn','error','info','debug'])t.mock.method(console,method,(...args)=>logs.push(args));
@@ -75,7 +90,9 @@ test('C03: staff channel canary never enters learner responses, counts, previews
   assert.equal((await write(db,tokens.riley,'shift',{businessDate:'2026-12-17',label:'synthetic',start:'09:00',end:'17:00'})).status,200);
   const channels=(await read(db,tokens.alex,'channels')).body.channels;
   for(const channel of [channels.find(c=>c.station===stations.shakes),channels.find(c=>c.kind==='shift')]){
-    assert.equal((await write(db,tokens.alex,'channelSend',{channelId:channel.id,body:canary,expectedRev:0})).status,200);
+    const commandId=randomUUID();
+    assert.equal((await write(db,tokens.alex,'channelSend',{commandId,channelId:channel.id,body:canary,expectedRev:0})).status,200);
+    await checkAudit(db,tokens,commandId,canary);
     assert.equal((await read(db,tokens.jo,'channel',{channelId:channel.id})).body.messages[0].body,canary);
     for(const input of [{channelId:channel.id},{channelId:randomUUID()},{channelId:'invalid'},{}]){
       for(const op of ['channels','channel','channelSend','channelRead']){

@@ -3,6 +3,52 @@ import {login,cards,assignment,headers,shot} from './trainer-helpers';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
+import {post} from './comms-helpers';
+
+test('D02: unstaffing offline rejects the queued level without a stale unlock or replay',async({page,context,browser})=>{
+ await login(page,'jo@example.invalid');
+ const [card]=await cards(page);
+ const before=await assignment(page,card.id);
+ const personId=before.staff.find((s:any)=>s.name==='Jo Trainer').id;
+ const step=before.sections.flatMap((s:any)=>s.steps).find((s:any)=>s.level!==3);
+ expect(step).toBeTruthy();
+ const leader=await browser.newPage();
+ const staffing={assignmentId:card.id,personId};
+ const queue=()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('orientation-training-queue')||'{"queue":[]}').queue);
+ try{
+  await login(leader,'riley@example.invalid');
+  await page.goto('/orientation/assignment?id='+card.id);
+  await page.getByLabel('Practice step').selectOption(step.key);
+  const status=page.locator('.observation').getByRole('status');
+  const selected=page.locator('.step-list [aria-current="step"]');
+  await context.setOffline(true);
+  await page.getByRole('button',{name:'3 On their own',exact:true}).click();
+  await expect(status).toHaveText('Waiting for connection');
+  expect(await queue()).toMatchObject([{assignmentId:card.id,step:step.key,level:3}]);
+  await post(leader,'assign',{...staffing,action:'unstaff',reason:'Synthetic shift change'});
+  const replay=page.waitForResponse(r=>r.url().endsWith('/service/observe'));
+  await context.setOffline(false);
+  expect((await replay).status()).toBe(404);
+  await expect(status).toHaveText('Assignment not found.');
+  await expect(selected.locator('.dot.level-'+(step.level||0))).toBeVisible();
+  await expect(selected.locator('.level-3')).toHaveCount(0);
+  await expect(page.locator('.undo')).toHaveCount(0);
+  expect(await queue()).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Not found',exact:true})).toBeVisible();
+  await expect(page.getByLabel('Practice step')).toHaveCount(0);
+  expect(await queue()).toEqual([]);
+  const after=await assignment(leader,card.id);
+  expect(after.observations).toEqual(before.observations);
+  expect(after.ready).toBe(false);
+  expect(after.approved).toBeNull();
+ }finally{
+  await context.setOffline(false);
+  await post(leader,'assign',{...staffing,action:'staff'});
+  await leader.close();
+ }
+});
+
 test('double tap, correction Undo, and offline replay retain exactly one row per command',async({page,context},info)=>{
  await login(page);const [card]=await cards(page);let a=await assignment(page,card.id);const step=a.sections[0].steps[0];
  // A prior level makes Undo an unambiguous restoration, with no invented evidence.
