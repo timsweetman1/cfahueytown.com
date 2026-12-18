@@ -13,7 +13,7 @@ export default function ReelPlayer(props:Props){
  const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
  const [muted,setMuted]=useState(()=>sessionStorage.getItem('orientation-player-sound')!=='on');
  const [chip,setChip]=useState(()=>!sessionStorage.getItem('orientation-player-hint'));
- const [held,setHeld]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
+ const [held,setHeld]=useState(false),[stopped,setStopped]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
  const [hint,setHint]=useState(()=>!localStorage.getItem('orientation-stories-hint'));
  const dismiss=()=>setHint(false);
  useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
@@ -23,7 +23,7 @@ export default function ReelPlayer(props:Props){
  const save=()=>{const v=video.current;if(v?.readyState&&sessionStorage.getItem('orientation-player-hint'))sessionStorage.setItem(key,String(v.currentTime))};
  async function play(){
   const v=video.current;if(!v||document.hidden||!visible.current)return;
-  try{await v.play();if(alive.current)setBlocked(false)}catch(error){if((error as DOMException).name==='AbortError')return;if(alive.current)setBlocked(true)}
+  try{await v.play();if(alive.current){setBlocked(false);setStopped(false)}}catch(error){if((error as DOMException).name==='AbortError')return;if(alive.current)setBlocked(true)}
  }
  function sound(){
   const next=!muted;setMuted(next);if(video.current)video.current.muted=next;
@@ -31,9 +31,11 @@ export default function ReelPlayer(props:Props){
   sessionStorage.setItem('orientation-player-hint','1');setChip(false);setFlash(true);
   clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(false),700);
  }
+ // A middle tap pauses or plays; the mark stays until playback resumes.
+ function toggle(){const v=video.current!;if(v.paused)void play();else{v.pause();setStopped(true)}}
  function jump(index:number){const v=video.current;if(v?.readyState){v.currentTime=chapters[Math.max(0,Math.min(index,chapters.length-1))].start;setTime(v.currentTime);save()}}
  // A hold only resumes, so letting go never also navigates; a cancelled pointer does nothing else.
- // Full screen, a tap goes back (left third) or forward and a drag may swipe; elsewhere a still tap toggles sound.
+ // Full screen, a tap goes back (left third), pauses or plays (middle) or goes forward, and a drag may swipe; elsewhere a still tap toggles sound.
  function release(end?:React.PointerEvent){
   clearTimeout(timer.current);const d=drag.current,nav=callbacks.current.onSwipe;drag.current=null;
   if(hold.current){hold.current=false;setHeld(false);if(end)void play();return}
@@ -42,6 +44,7 @@ export default function ReelPlayer(props:Props){
   const box=video.current!.getBoundingClientRect();
   dismiss();
   const direction=pressDirection(end.clientX-d.x,end.clientY-d.y,end.timeStamp-d.t,d.far,end.clientX-box.left,box.width);
+  if(direction==='toggle'){toggle();return}
   if(direction&&!nav(direction)){setBump(true);clearTimeout(bumpTimer.current);bumpTimer.current=setTimeout(()=>setBump(false),350)}
  }
  // Overlay captions for the full-screen layout, which stay readable while held.
@@ -88,6 +91,7 @@ export default function ReelPlayer(props:Props){
  useLayoutEffect(()=>{
   const v=video.current!;
   v.autoplay=autoPlay;
+  setStopped(false);
   if(autoPlay)void play();else v.pause();
  },[src,autoPlay]);
  return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onClickCapture={()=>{if(onSwipe&&hint)dismiss()}} onKeyDown={e=>{
@@ -103,9 +107,10 @@ export default function ReelPlayer(props:Props){
    onPointerUp={e=>release(e)} onPointerCancel={()=>release()} onContextMenu={e=>e.preventDefault()}
 >
   {onSwipe&&[-1,1].map(d=><button key={d} className={'story-zone '+(d<0?'left':'right')} aria-label={d<0?'Previous clip':'Next clip'} onClick={e=>{if(e.detail===0){dismiss();onSwipe(d as Swipe)}}}/>)}
+  {onSwipe&&<button className="story-zone mid" aria-label={stopped?'Play':'Pause'} onClick={e=>{if(e.detail===0){dismiss();toggle()}}}/>}
   </div>
   {!onSwipe&&<div className="segments">{chapters.map((c,i)=><button key={c.start} aria-label={'Chapter '+(i+1)+': '+c.title} onClick={()=>jump(i)}><span><i style={{width:Math.max(0,Math.min(100,(time-c.start)/((chapters[i+1]?.start||step.duration)-c.start)*100))+'%'}}/></span></button>)}</div>}
-  {onSwipe&&hint&&<span className="story-hint">Tap right for next · tap left to go back · hold to pause</span>}
+  {onSwipe&&hint&&<span className="story-hint">Tap left to go back · middle to pause · right for next</span>}
   {chip&&!onSwipe&&<span className="sound-chip">Tap for sound</span>}
   {/* Full screen a tap navigates, so sound has its own labelled button; aria-pressed means sound is on. */}
   <div className="reel-rail"><button className="speaker" aria-label={muted?'Unmute':'Mute'} aria-pressed={!muted} onClick={sound}>{muted?'🔇':'🔊'}<span aria-hidden="true">{muted?'Unmute':'Mute'}</span></button>
@@ -113,6 +118,7 @@ export default function ReelPlayer(props:Props){
    <button aria-label="Transcript" onClick={e=>onTranscript(e.currentTarget)}>≡</button></div>
   {flash&&<span className="sound-flash" aria-hidden="true">{muted?'🔇':'🔊'}</span>}
   {held&&captions&&<span className="held-captions">{cue}</span>}
+  {onSwipe&&stopped&&!held&&<span className="pause-mark" aria-hidden="true">▶</span>}
   {blocked&&<><img className="blocked-poster" src={poster} alt="Video preview"/><button className="primary play-fallback" onClick={play}>Play video</button></>}
  </div>;
 }

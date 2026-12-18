@@ -61,7 +61,7 @@ test('resume keeps the right second, blocked play stays on the clip',async({page
 async function stories(page:Page,capture=false){
  await activate(page);await pause(page);await stage(page);
  const v=page.locator('video');await expect(v).toHaveJSProperty('muted',true);
- await expect(page.locator('.story-hint')).toHaveText('Tap right for next · tap left to go back · hold to pause');
+ await expect(page.locator('.story-hint')).toHaveText('Tap left to go back · middle to pause · right for next');
  if(capture)await shot(page,'tc-4-hint');
  // First tap dismisses the hint; overlay controls never advance.
  await page.getByRole('button',{name:'Unmute',exact:true}).click();await expect(v).toHaveJSProperty('muted',false);
@@ -73,7 +73,16 @@ async function stories(page:Page,capture=false){
  await page.mouse.move(200,200);await page.mouse.down();await expect(page.locator('.reel')).toHaveClass(/held/);
  await expect(v).toHaveJSProperty('paused',true);const fill=await page.locator('.story-bars [data-state=current] i').getAttribute('style');
  await page.waitForTimeout(300);expect(await page.locator('.story-bars [data-state=current] i').getAttribute('style')).toBe(fill);
- await page.mouse.up();await expect(v).toHaveJSProperty('paused',false);expect(await reached(page)).toBe(0);await v.evaluate((v:HTMLVideoElement)=>v.pause());
+ await page.mouse.up();await expect(v).toHaveJSProperty('paused',false);expect(await reached(page)).toBe(0);
+ // A tap in the middle third pauses and shows a play mark; a second tap plays. Neither navigates.
+ const mid=page.viewportSize()!.width/2;
+ await page.mouse.click(mid,200);await expect(v).toHaveJSProperty('paused',true);await expect(page.locator('.pause-mark')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Play',exact:true})).toHaveCount(1);
+ if(capture)await shot(page,'tap-pause');
+ await page.mouse.click(mid,200);await expect(v).toHaveJSProperty('paused',false);await expect(page.locator('.pause-mark')).toHaveCount(0);
+ await expect(title(page)).toHaveText('Synthetic opening film');expect(await reached(page)).toBe(0);
+ await page.getByRole('button',{name:'Pause',exact:true}).focus();await page.keyboard.press('Enter');await expect(v).toHaveJSProperty('paused',true);
+ await v.evaluate((v:HTMLVideoElement)=>v.pause());
  await page.getByRole('button',{name:'Captions off',exact:true}).click();await expect.poll(()=>v.evaluate((v:HTMLVideoElement)=>v.textTracks[0].mode)).toBe('hidden');
  await page.getByRole('button',{name:'Captions on',exact:true}).click();
  await page.getByRole('button',{name:'Transcript',exact:true}).click();await expect(page.getByRole('region',{name:'Transcript'})).toBeFocused();
@@ -168,9 +177,10 @@ test('capture two synthetic story taps',async({page,browser},info)=>{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:iphone.deviceScaleFactor,mobile:true,scale:2});
  await cdp.send('Emulation.setVisibleSize',{width:780,height:1688});
  await expect(p.locator('.story-top')).toContainText('1 of 10');
+ // The 2x capture halves touch coordinates: 700 lands at x=350 of 390, inside the right (next) third.
  await mkdir(evidence,{recursive:true});
  await p.screencast.start({path:join(evidence,'tc-2-tap.webm'),size:{width:780,height:1688}});
- await p.waitForTimeout(400);await p.touchscreen.tap(300,300);await expect(title(p)).toHaveText('Synthetic lesson 1');await pause(p);
- await p.waitForTimeout(400);await p.touchscreen.tap(300,300);await expect(title(p)).toHaveText('Synthetic lesson 2');await pause(p);await p.waitForTimeout(400);
+ await p.waitForTimeout(400);await p.touchscreen.tap(700,600);await expect(title(p)).toHaveText('Synthetic lesson 1');await pause(p);
+ await p.waitForTimeout(400);await p.touchscreen.tap(700,600);await expect(title(p)).toHaveText('Synthetic lesson 2');await pause(p);await p.waitForTimeout(400);
  await p.screencast.stop();await context.close();
 });

@@ -11,11 +11,12 @@ export function swipeDirection(dx:number,dy:number,ms:number):Swipe|0{
 // A press that strays further than slop pixels is a drag; a still press longer than tapMs is a hold.
 export const slop=10,tapMs=250;
 export const pressKind=(far:number,ms:number)=>far>slop?'drag':ms>tapMs?'hold':'tap';
-// Like Stories: a tap on the left third goes back, anywhere else goes forward.
-export const tapDirection=(x:number,width:number):Swipe=>x<width/3?-1:1;
-// Where a released press on the full-screen player goes: a tap or swipe direction, or 0 for holds and stray drags.
+// A tap on the left third goes back, the middle third pauses or plays, the right third goes forward.
+export type Press=Swipe|'toggle';
+export const tapDirection=(x:number,width:number):Press=>x<width/3?-1:x<width*2/3?'toggle':1;
+// What a released press on the full-screen player does: a tap zone or swipe direction, or 0 for holds and stray drags.
 // far is the furthest the press strayed from where it started; x is measured from the video's left edge.
-export function pressDirection(dx:number,dy:number,ms:number,far:number,x:number,width:number):Swipe|0{
+export function pressDirection(dx:number,dy:number,ms:number,far:number,x:number,width:number):Press|0{
  const kind=pressKind(far,ms);
  return kind==='tap'?tapDirection(x,width):kind==='drag'?swipeDirection(dx,dy,ms):0;
 }
