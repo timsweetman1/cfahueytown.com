@@ -91,13 +91,13 @@ async function stories(page:Page,capture=false){
  await expect(page.getByRole('heading',{name:'Synthetic question 1.1',exact:true})).toBeVisible();
  await next(page).click({position:{x:100,y:120}});await expect(page.locator('.checkpoint')).toHaveClass(/nudge/);expect(await reached(page)).toBe(7);
  if(capture)await shot(page,'tc-3-before');
- await page.getByRole('radio',{name:'Synthetic answer one'}).check();await expect(page.getByRole('status')).toHaveText('Correct');
+ await page.getByRole('radio',{name:'Synthetic answer one'}).click();await expect(page.getByRole('status')).toHaveText('Correct');
  await expect(page.getByRole('heading',{name:'Synthetic question 1.2',exact:true})).toBeVisible();expect(await reached(page)).toBe(8);
  if(capture)await shot(page,'tc-3-after');
  // Wrong answer replays, remains gated, then allows another attempt.
- await page.getByRole('radio',{name:'Synthetic answer one'}).check();await expect(page.getByRole('status')).toContainText('Replaying');await end(page);
+ await page.getByRole('radio',{name:'Synthetic answer one'}).click();await expect(page.getByRole('status')).toContainText('Replaying');await end(page);
  await expect(page.getByRole('radio').first()).toBeEnabled();expect(await reached(page)).toBe(8);
- await page.getByRole('radio',{name:'Synthetic answer two'}).check();await expect(page.getByRole('heading',{name:'Synthetic question 1.3',exact:true})).toBeVisible();
+ await page.getByRole('radio',{name:'Synthetic answer two'}).click();await expect(page.getByRole('heading',{name:'Synthetic question 1.3',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Close player',exact:true}).click();await expect(title(page)).toHaveText('Welcome back');
  await page.reload();await resume(page);await page.getByRole('button',{name:'Previous clip',exact:true}).click({position:{x:40,y:150}});
  await expect(title(page)).toHaveText('Synthetic lesson 6');await expect(page.locator('.story-hint')).toHaveCount(0);

@@ -43,7 +43,7 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
    await expect(page.getByRole('heading',{name:step.prompt,exact:true})).toBeVisible();
    const question=Number(step.prompt.split('.').at(-1))-1;
    const correct=(step.module+question)%3;
-   await page.getByRole('radio').nth((correct+1)%3).check();
+   await page.getByRole('radio').nth((correct+1)%3).click();
    if(info.project.name==='1366')await page.getByRole('button',{name:'Check answer',exact:true}).click();
    await expect(page.getByRole('status')).toContainText('Replaying the explanation');
    await expect(video).toHaveJSProperty('paused',false);
@@ -51,7 +51,7 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
    await expect(page.getByRole('radio').first()).toBeEnabled({timeout:10000});
    const current=await (await page.request.get('/orientation/service/course')).json();
    expect(current.initial).toBe(pos);misses++;
-   await page.getByRole('radio').nth(correct).check();
+   await page.getByRole('radio').nth(correct).click();
    if(info.project.name==='1366')await page.getByRole('button',{name:'Check answer',exact:true}).click();
   }else{
    await expect(page.getByRole('heading',{level:1})).toHaveText(step.title);
