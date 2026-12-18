@@ -32,6 +32,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
  const milestone=names[step?.module??names.length-1];
  const stage=touchFirst&&!home&&!paused&&!!media&&!!step&&step.kind!=='finish'&&degraded!==mediaIndex;
  const ready=!!step&&!busy&&!replaying&&!(step.kind==='quiz'&&choice===null)&&!(step.kind==='finish'&&!checks.every(Boolean));
+ // The clip before the one on screen; a checkpoint shows the clip it follows, so back from it is the clip before that.
  const previous=previousClip(steps,mediaIndex);
  async function advance(){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');
