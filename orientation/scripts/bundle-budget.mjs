@@ -14,7 +14,11 @@ async function size(path){
   }
   return bytes;
 }
-const budget=72499;
+// Self-imposed guardrail on the learner's first download (gzip of app.js plus its static imports).
+// Set at 72,499 in PR #15; raised to 80,000 on 2026-12-18 (Tim's decision) to leave room for the
+// Stories-style phone player. About 8 KB more on first load is small next to one video clip.
+// Keep staff/owner/admin screens lazy-loaded so they stay outside this number.
+const budget=80000;
 const bytes=await size('public/orientation-ui/app.js');
 console.log(`Learner JavaScript gzip: ${bytes} / ${budget} bytes (${visited.size} files)`);
 if(bytes>budget)process.exitCode=1;
