@@ -66,8 +66,8 @@ async function stories(page:Page,capture=false){
  // First tap dismisses the hint; overlay controls never advance.
  await page.getByRole('button',{name:'Unmute',exact:true}).click();await expect(v).toHaveJSProperty('muted',false);
  await expect(page.locator('.story-hint')).toHaveCount(0);expect(await reached(page)).toBe(0);
- await v.evaluate((v:HTMLVideoElement)=>{v.currentTime=v.duration/2;v.dispatchEvent(new Event('timeupdate'))});
- await expect(page.locator('.story-bars [data-state=current] i')).toHaveCSS('transform','matrix(0.5, 0, 0, 1, 0, 0)');
+ await v.evaluate((v:HTMLVideoElement)=>{v.currentTime=v.duration*0.4;v.dispatchEvent(new Event('timeupdate'))});
+ await expect(page.locator('.story-bars [data-state=current] i')).toHaveCSS('transform','matrix(0.4, 0, 0, 1, 0, 0)');
  if(capture)await shot(page,'tc-1-bars');
  // Hold freezes playback and its segment; release resumes without navigating.
  await page.mouse.move(200,200);await page.mouse.down();await expect(page.locator('.reel')).toHaveClass(/held/);
@@ -117,10 +117,17 @@ for(const landscape of [false,true])test.describe(landscape?'iPhone landscape':'
 
 test('capture two synthetic story taps',async({page,browser},info)=>{
  test.skip(info.project.name!=='390');await activate(page);await pause(page);
- const context=await browser.newContext({...iphone,baseURL:'http://127.0.0.1:8796',storageState:await page.context().storageState(),recordVideo:{dir:'/tmp/d6s-video',size:{width:780,height:1688}}});
+ const context=await browser.newContext({...iphone,baseURL:'http://127.0.0.1:8796',storageState:await page.context().storageState()});
  await context.addInitScript(()=>{sessionStorage.setItem('orientation-open-course','1');localStorage.setItem('orientation-stories-hint','1')});
  const p=await context.newPage();await p.goto('/orientation');await expect(title(p)).toHaveText('Synthetic opening film');await pause(p);
+ // Enlarge the capture surface while keeping the phone's CSS viewport and touch coordinates.
+ const cdp=await context.newCDPSession(p);
+ await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:iphone.deviceScaleFactor,mobile:true,scale:2});
+ await cdp.send('Emulation.setVisibleSize',{width:780,height:1688});
+ await expect(p.locator('.story-top')).toContainText('1 of 10');
+ await mkdir(evidence,{recursive:true});
+ await p.screencast.start({path:join(evidence,'tc-2-tap.webm'),size:{width:780,height:1688}});
  await p.waitForTimeout(400);await p.touchscreen.tap(300,300);await expect(title(p)).toHaveText('Synthetic lesson 1');await pause(p);
  await p.waitForTimeout(400);await p.touchscreen.tap(300,300);await expect(title(p)).toHaveText('Synthetic lesson 2');await pause(p);await p.waitForTimeout(400);
- const video=p.video()!;await context.close();await mkdir(evidence,{recursive:true});await video.saveAs(join(evidence,'tc-2-tap.webm'));
+ await p.screencast.stop();await context.close();
 });
