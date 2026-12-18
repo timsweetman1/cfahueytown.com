@@ -340,7 +340,7 @@ test('reviewer gate blocks landing, assets, API and signed media before any data
     for(const person of stagingPeople)assert(!body.includes(person.email));
     assert.equal(response.headers.get('cache-control'),'private, no-store');
     assert.equal(response.headers.get('x-robots-tag'),'noindex, nofollow');
-    assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    assert.equal(response.headers.get('referrer-policy'),'same-origin');assert.match(body,/<meta name="referrer" content="same-origin">/);
     assert.match(response.headers.get('content-security-policy'),/default-src 'self'/);
   }
   for(const [path,options] of [['/staging/landing.js',{}],['/orientation/service/stagingLogin',{body:{email:'maya@example.invalid'}}],
