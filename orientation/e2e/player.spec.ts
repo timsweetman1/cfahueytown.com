@@ -9,7 +9,11 @@ const reached=async(p:Page)=>(await(await p.request.get('/orientation/service/co
 const pause=async(p:Page)=>{await expect(p.locator('video')).toHaveJSProperty('paused',false);await p.locator('video').evaluate((v:HTMLVideoElement)=>v.pause())};
 const end=async(p:Page)=>{await pause(p);await p.locator('video').evaluate(v=>v.dispatchEvent(new Event('ended')))};
 const next=(p:Page)=>p.getByRole('button',{name:'Next clip',exact:true});
-async function shot(p:Page,name:string){await mkdir(evidence,{recursive:true});await p.screenshot({path:`${evidence}/${name}.png`})}
+async function shot(p:Page,name:string){
+ await expect(p.locator('.sound-flash')).toBeHidden();
+ if(await p.locator('.transcript').count())await expect(p.locator('.transcript')).not.toBeInViewport();
+ await mkdir(evidence,{recursive:true});await p.screenshot({path:`${evidence}/${name}.png`,animations:'disabled'});
+}
 async function stage(p:Page){
  const size=p.viewportSize()!;await expect(p.locator('.reels')).toBeVisible();
  await expect(p.getByRole('button',{name:'Continue',exact:true})).toHaveCount(0);
