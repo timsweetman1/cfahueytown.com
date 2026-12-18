@@ -345,7 +345,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
   }
   return <main className="rec">
     <div className="rec-between">
-      <a href={start}>← Back to orientation</a>
+      <a href="/orientation/owner">← Owner view</a>
       <button className="text-button" disabled={busy} onClick={copyLink}>Copy sign-in link</button>
     </div>
     {manualLink&&<label>Copy this link for learners with passwords

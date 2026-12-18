@@ -1,3 +1,4 @@
+import {ownerFixture} from './owner-fixture.mjs';
 // A fresh, in-memory synthetic database; never reads a configured database URL.
 import {memoryDatabase,markDisposable} from '../tests/support/disposable.mjs';
 import {migrate} from '../server/migrate.js';
@@ -11,6 +12,7 @@ const db=await memoryDatabase();
 await markDisposable(db,'staging');
 await migrate(db);
 await seed(db);
+await ownerFixture(db);
 await db.query("INSERT INTO orientation.accounts(email,display_name) VALUES ('casey@example.invalid','Casey Trainer')");
 await db.query(`INSERT INTO orientation.grants(person_id,role,scope_kind,scope_key,granted_by,reason)
  SELECT l.person_id,'trainer','area','front-of-house',o.person_id,'Synthetic e2e fixture'

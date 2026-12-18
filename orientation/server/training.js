@@ -14,7 +14,7 @@ import {cardLanes,effective,levelNames,levelLabels,progress,visibleLanes} from '
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
-export const trainingOps={...commsOps,today:'GET',board:'GET',assignment:'GET',observe:'POST',move:'POST',approve:'POST',
+export const trainingOps={...commsOps,coverage:'GET',today:'GET',board:'GET',assignment:'GET',observe:'POST',move:'POST',approve:'POST',
   reopen:'POST',assign:'POST',shift:'POST',templates:'POST'};
 
 const leadRoles='{shift_leader,owner}',staffRoles='{trainer,shift_leader,owner}';
@@ -96,6 +96,21 @@ async function today(db,access){
   if(!isStaff(access))return {mine};
   return {mine,shift:await shiftsAt(db),next:await nextShift(db),
     training:all.filter(c=>c.view==='staff'),leading:all.filter(c=>c.view==='lead')};
+}
+
+async function coverage(db,access){
+  requireCapability(access,'training.lead');
+  const leading=(await cards(db,access.personId,{staffOnly:true})).filter(row=>row.view==='lead');
+  const assignments=await summaries(db,leading);
+  for(const item of assignments){
+    item.trainers=(await db.query(`SELECT DISTINCT l.person_id AS id,orientation.person_name(l.person_id) AS name,
+      EXISTS(SELECT 1 FROM orientation.training_current_staff s WHERE s.assignment_id=$2 AND s.person_id=l.person_id) AS assigned
+      FROM orientation.logins l JOIN orientation.accounts a ON a.email=l.email
+      WHERE l.valid_until IS NULL AND a.active AND l.person_id<>$3
+      AND orientation.training_covers(l.person_id,'{trainer,shift_leader,owner}'::text[],$1,false)
+      ORDER BY name,id`,[item.station.id,item.id,item.person.id])).rows;
+  }
+  return {shift:await shiftsAt(db),next:await nextShift(db),assignments};
 }
 
 async function lanes(db){
@@ -393,6 +408,7 @@ async function templates(db,user,input){
 export async function training(db,user,access,op,input){
   if(Object.hasOwn(commsOps,op))return comms(db,user,op,input);
   requireValue(access.personId,503,'Training is not set up yet.');
+  if(op==='coverage')return coverage(db,access);
   if(op==='today')return today(db,access);
   if(op==='board')return board(db,access);
   if(op==='assignment')return assignment(db,access,input);

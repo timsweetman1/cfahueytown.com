@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS staging.role_logins (
 -- message text, and never a setup token: a link that names one must be redacted.
 CREATE TABLE IF NOT EXISTS staging.mail_sink (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  outcome text NOT NULL DEFAULT 'delivered' CHECK(outcome IN ('delivered','failed')),
   template text NOT NULL,
   job_id text NOT NULL,
   audience text NOT NULL,
@@ -40,7 +41,8 @@ CREATE TABLE IF NOT EXISTS staging.mail_sink (
     AND (position('invite=' in link_path)=0 OR link_path LIKE '%#invite=[redacted]')),
   recorded_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (template, job_id)
-)`;
+);
+ALTER TABLE staging.mail_sink ADD COLUMN IF NOT EXISTS outcome text NOT NULL DEFAULT 'delivered' CHECK(outcome IN ('delivered','failed'));`;
 
 // Signs in as one of the seeded staging roles, with no password.
 export async function stagingLogin(db,input){
@@ -63,9 +65,10 @@ export function redactLink(link){
 }
 
 // Records one would-be message. A replay of the same job records nothing.
-export async function recordSink(db,{template,jobId,audience,recipientId=null,link}){
-  const result=await db.query(`INSERT INTO staging.mail_sink(template,job_id,audience,recipient_id,link_path)
-    VALUES ($1,$2,$3,$4,$5) ON CONFLICT (template,job_id) DO NOTHING`,[template,jobId,audience,recipientId,redactLink(link)]);
+export async function recordSink(db,{template,jobId,audience,recipientId=null,link,outcome='delivered'}){
+  const result=await db.query(`INSERT INTO staging.mail_sink(template,job_id,audience,recipient_id,link_path,outcome)
+    VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (template,job_id) DO UPDATE SET outcome=EXCLUDED.outcome
+    WHERE mail_sink.outcome='failed' AND EXCLUDED.outcome='delivered'`,[template,jobId,audience,recipientId,redactLink(link),outcome]);
   return result.rowCount;
 }
 

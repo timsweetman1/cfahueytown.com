@@ -22,7 +22,7 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   });
   expect(login.ok()).toBe(true);
   await page.goto('/orientation/start');
-  await expect(page).toHaveURL(/\/orientation\/today$/);
+  await expect(page).toHaveURL(/\/orientation\/owner$/);
   await page.getByRole('link',{name:'My orientation'}).click();
   const heading=page.locator('main h1');
   await expect(heading).toHaveText('Synthetic lesson 1');
@@ -45,8 +45,8 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await page.goForward();
   await expect(heading).toHaveText('Learner records');
   await expect(heading).toBeFocused();
-  await page.getByRole('link',{name:'Back to orientation'}).click();
-  await expect(heading).toHaveText('Trainer Today');
+  await page.getByRole('link',{name:'Owner view'}).click();
+  await expect(heading).toHaveText('Owner view');
   await page.getByRole('link',{name:'My orientation'}).click();
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();

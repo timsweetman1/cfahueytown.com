@@ -1,3 +1,5 @@
+import {ownerRead} from '../orientation/server/owner.js';
+import {adminRead} from '../orientation/server/admin.js';
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
 import {database} from '../orientation/server/store.js';
 import {account,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
@@ -29,7 +31,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
+    const allowed={owner:'GET',admin:'GET',state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
       // Outside a staging run these ops do not exist, and answer like any unknown op.
       ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
@@ -80,6 +82,8 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     requireValue(access,401,'Sign in to continue.');
     // Station training. GET ops read their parameters from the query string.
     if(Object.hasOwn(trainingOps,op))return send(res,200,await training(db,user,access,op,method==='GET'?req.query:input));
+    if(op==='owner')return send(res,200,await ownerRead(db,user,access,req.query));
+    if(op==='admin')return send(res,200,await adminRead(db,access,req.query));
     if(op==='sink'){
       requireCapability(access,'roster.read',managerOnly);
       return send(res,200,await sinkEntries(db));

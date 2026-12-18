@@ -21,9 +21,10 @@ export async function deliverPending(db,{workerKey,env=process.env,onDelivery=()
     if(!invitation)continue;
     const {rows:[person]}=await db.query(
       'SELECT person_id FROM orientation.logins WHERE email=$1 AND valid_until IS NULL',[invitation.email]);
+    try{await onDelivery({id,email:invitation.email,link:inviteLink(invitation.token)})}
+    catch(error){await recordSink(db,{template:inviteTemplate,jobId:id,audience:'learner',recipientId:person?.person_id??null,link:inviteLink(invitation.token),outcome:'failed'});throw error}
     recorded+=await recordSink(db,{template:inviteTemplate,jobId:id,audience:'learner',
       recipientId:person?.person_id??null,link:inviteLink(invitation.token)});
-    await onDelivery({id,email:invitation.email,link:inviteLink(invitation.token)});
     await invitationMail(db,{action:'invitationSent',id},key);
   }
   return recorded;
