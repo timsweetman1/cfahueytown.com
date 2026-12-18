@@ -6,6 +6,22 @@ At p50 the station board was **8.61× faster**, leader coverage **9.12× faster*
 
 No measured result reached 100×. Learner cold requests rose from 8 to 11. The other default role screens each added one request. Course p95 increased from 6.602 to 7.056 ms even though its median improved from 5.079 to 4.292 ms. The 30-call sample cannot establish whether the tail change persists.
 
+## One-try checkpoint follow-up
+
+After integrating #34 into #35, the owner dashboard median rose by 0.668 ms and the audit median by 0.380 ms. Owner reads now include the pinned course’s missed steps and signed completion details. The audit query also includes authorized checkpoint misses. Query counts stayed the same. These changes add work within existing queries, though local scheduling also affects the timings.
+
+| Handler | #35 p50 ms | Merged p50 ms | #35 p95 ms | Merged p95 ms | Queries per call |
+|---|---:|---:|---:|---:|---:|
+| Course | 4.292 | 3.392 | 7.056 | 5.749 | 5 |
+| Advance a lesson | 5.347 | 4.558 | 6.451 | 6.358 | 11 |
+| Owner dashboard | 3.637 | 4.305 | 4.911 | 5.427 | 6 |
+| Owner repeat filter | 3.660 | 4.190 | 7.326 | 5.170 | 6 |
+| Audit export | 1.201 | 1.581 | 2.453 | 2.572 | 2 |
+
+Each merged figure is the median of that metric across three runs of the merged build alone. The same synthetic fixture and sampling counts were used, with each intervening quiz answered correctly once outside the timer. Owner dashboard p50 ranged from 3.898 to 4.551 ms. The phone medians were 1,026 ms to Resume and 359 ms to playback. Bundling the checkpoint controls with the selected player kept Resume at 11 requests and 71,854 gzip bytes of JavaScript under the 72,000-byte limit.
+
+The original matched measurements and their methodology follow. The baseline was not rerun.
+
 ## Matched results
 
 Each factor is baseline divided by after. Larger than 1 means faster, smaller or fewer. Below 1 marks a regression in that metric.

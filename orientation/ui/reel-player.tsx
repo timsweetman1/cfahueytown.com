@@ -1,7 +1,13 @@
 import {useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {poster,type MediaStep} from './lesson-media';
 import {positionKey,pressDirection,slop,tapMs,type Swipe} from './reel-nav';
-export default function ReelPlayer({src,prepared,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe,onEnded,onProgress}:{src:string;prepared?:HTMLVideoElement;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void}){
+type Props={
+ src:string;prepared?:HTMLVideoElement;step:MediaStep;version:string;autoPlay:boolean;
+ onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;
+ onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void;
+};
+export default function ReelPlayer(props:Props){
+ const {src,prepared,step,version,autoPlay,onTranscript,onSwipe}=props;
  const surface=useRef<HTMLDivElement>(null);
  const video=useRef<HTMLVideoElement>(null),alive=useRef(true),visible=useRef(true),hold=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>>(undefined),bumpTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
@@ -13,11 +19,11 @@ export default function ReelPlayer({src,prepared,step,version,replay,onDone,onEr
  useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
  const key=positionKey(version,step.step);
  const chapters=step.chapters||[{start:0,title:step.title}];
- const callbacks=useRef({onDone,onError,onCaptionsError,onCue,onSwipe,onProgress,onEnded});callbacks.current={onDone,onError,onCaptionsError,onCue,onSwipe,onProgress,onEnded};
+ const callbacks=useRef(props);callbacks.current=props;
  const save=()=>{const v=video.current;if(v?.readyState&&sessionStorage.getItem('orientation-player-hint'))sessionStorage.setItem(key,String(v.currentTime))};
  async function play(){
   const v=video.current;if(!v||document.hidden||!visible.current)return;
-  try{await v.play();if(alive.current)setBlocked(false)}catch(error){if((error as DOMException).name==='AbortError')return;if(alive.current){setBlocked(true);callbacks.current.onDone()}}
+  try{await v.play();if(alive.current)setBlocked(false)}catch(error){if((error as DOMException).name==='AbortError')return;if(alive.current)setBlocked(true)}
  }
  function sound(){
   const next=!muted;setMuted(next);if(video.current)video.current.muted=next;
@@ -52,26 +58,24 @@ export default function ReelPlayer({src,prepared,step,version,replay,onDone,onEr
   v.append(track);
   const metadata=()=>{
    const saved=Number(sessionStorage.getItem(key));
-   const at=replay?0:Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));
+   const at=Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));
    if(at)v.currentTime=at;
    track.track.mode=captions?'showing':'hidden';
   };
   v.onloadedmetadata=metadata;
   v.ontimeupdate=()=>{const c=callbacks.current;if(c.onSwipe)c.onProgress(v.currentTime/v.duration);else setTime(v.currentTime);save()};
   v.onpause=save;
-  v.onended=()=>{const c=callbacks.current;c.onProgress(1);c.onDone();c.onEnded()};
+  v.onended=()=>{const c=callbacks.current;c.onProgress(1);c.onEnded()};
   v.onerror=()=>{if(alive.current)callbacks.current.onError()};
   if(!prepared)v.src=src;
   else if(v.readyState)metadata();
   surface.current!.prepend(v);
-  v.autoplay=true;
   const trackError=()=>callbacks.current.onCaptionsError();
   const cues=()=>setCue(Array.from(track.track.activeCues||[]).map(c=>(c as VTTCue).text).join('\n'));
   track.addEventListener('error',trackError);track.track.addEventListener('cuechange',cues);
   const hide=()=>{if(document.hidden){v.pause();save()}};
   const observer=new IntersectionObserver(entries=>{visible.current=entries[0].isIntersecting;if(!visible.current){v.pause();save()} });observer.observe(v);
   document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',save);
-  void play();
   return ()=>{
    save();alive.current=false;clearTimeout(timer.current);clearTimeout(flashTimer.current);clearTimeout(bumpTimer.current);
    callbacks.current.onCue('');observer.disconnect();track.removeEventListener('error',trackError);track.track.removeEventListener('cuechange',cues);
@@ -80,8 +84,12 @@ export default function ReelPlayer({src,prepared,step,version,replay,onDone,onEr
    v.pause();v.removeAttribute('src');track.removeAttribute('src');v.load();v.remove();
   };
  },[src]);
- // The current manifest has no checkpoint explanation cue mapping: replay the whole clip.
- useEffect(()=>{if(replay){const v=video.current;if(v){v.currentTime=0;void play()}}},[replay]);
+ // Keep the same video beside desktop questions, but stop playback on entry.
+ useLayoutEffect(()=>{
+  const v=video.current!;
+  v.autoplay=autoPlay;
+  if(autoPlay)void play();else v.pause();
+ },[src,autoPlay]);
  return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onClickCapture={()=>{if(onSwipe&&hint)dismiss()}} onKeyDown={e=>{
   if(e.target!==e.currentTarget)return;
   const v=video.current!;const index=Math.max(0,chapters.findLastIndex(c=>c.start<=v.currentTime));

@@ -19,7 +19,7 @@ export default function Admin({capabilities}:{capabilities:string[]}){
   try{
    const {rows}=await api('admin?action=audit');
    const field=(v:any)=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
-   const csv=[['ID','Operation','Actor','Date'],...rows.map((r:any)=>[r.id,r.op,r.actor,r.at])].map(r=>r.map(field).join(',')).join('\r\n');
+   const csv=[['ID','Operation','Actor','Date','Course key','Step'],...rows.map((r:any)=>[r.id,r.op,r.actor,r.at,r.version,r.step])].map(r=>r.map(field).join(',')).join('\r\n');
    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='orientation-audit.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){setError((e as Error).message)}
  }

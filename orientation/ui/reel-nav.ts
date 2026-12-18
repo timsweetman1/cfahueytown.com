@@ -21,7 +21,7 @@ export function pressDirection(dx:number,dy:number,ms:number,far:number,x:number
 }
 // The clip a swipe down returns to: the last clip before this step, or -1 on the first.
 export const previousClip=(steps:Step[],pos:number)=>steps.findLastIndex((s,i)=>i<pos&&isClip(s));
-// After a passed step, the server's next step; a learner who went back moves one clip on, never past it.
+// After a saved step, the server's next step; a learner who went back moves one clip on, never past it.
 export function nextPosition(steps:Step[],pos:number,next:number){
  const clip=steps.findIndex((s,i)=>i>pos&&isClip(s));
  return clip>pos&&clip<next?clip:next;

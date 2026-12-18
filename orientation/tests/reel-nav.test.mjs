@@ -52,11 +52,11 @@ const steps=['film','lesson','lesson','quiz','quiz','lesson','finish'].map(kind=
 test('swipe down returns to the clip before the one on screen, and never before the first',()=>{
   assert.equal(previousClip(steps,0),-1);
   assert.equal(previousClip(steps,1),0);
-  assert.equal(previousClip(steps,2),1,'a checkpoint shows lesson 2, so back is lesson 1');
+  assert.equal(previousClip(steps,2),1,'lesson 2 goes back to lesson 1');
   assert.equal(previousClip(steps,5),2,'back over checkpoints lands on the last clip');
 });
 
-test('after a pass, the next position follows the server unless the learner is rewatching',()=>{
+test('after saving, the next position follows the server unless the learner is rewatching',()=>{
   assert.equal(nextPosition(steps,0,1),1,'normal progress');
   assert.equal(nextPosition(steps,2,3),3,'a clip moves on to its checkpoint');
   assert.equal(nextPosition(steps,3,4),4,'a checkpoint moves on to the next one');
@@ -76,7 +76,7 @@ test('story segments show completed, live current and upcoming steps',()=>{
  assert.deepEqual(segmentState(2,1,.4),{state:'upcoming',fill:0});
  assert.equal(segmentState(1,1,2).fill,1);assert.equal(segmentState(1,1,-1).fill,0);
 });
-test('automatic playback progression stops at checkpoints and while saving or replaying',()=>{
+test('automatic playback progression stops at checkpoints and while saving',()=>{
  for(const kind of ['film','lesson']){assert.equal(canAutoAdvance(kind,true),true);assert.equal(canAutoAdvance(kind,false),false)}
  for(const kind of ['quiz','finish'])for(const ready of [true,false])assert.equal(canAutoAdvance(kind,ready),false);
  assert.equal(nextPosition(steps,2,3),3,'clip ends at the unanswered checkpoint');

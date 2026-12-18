@@ -71,7 +71,7 @@ async function benchmark(db,counter){
   const steps=syntheticVideoCourse().manifest.steps;
   let step=0;
   const advance=()=>call(db,'progress',{token:tokens.shift_leader,
-    body:{step,id:randomUUID(),cycleKey:videoVersion,answer:steps[step++].answer}});
+    body:{step,id:randomUUID(),cycleKey:videoVersion,answer:steps[step].answer}});
   const cases=[
     ['course',read('learner','course'),b=>b.steps.length===62],
     ['today',read('trainer','today'),b=>b.training.length===99],
@@ -82,20 +82,25 @@ async function benchmark(db,counter){
     ['owner',read('owner','owner'),b=>b.counts.progress>=33],
     ['filtered',read('owner','owner',{filter:'repeat'}),b=>b.rows.length===33],
     ['audit',read('owner','admin',{action:'audit'}),b=>b.rows.length>=99],
-    ['progress',advance,b=>b.passed&&b.next===step],
+    ['progress',advance,b=>b.next===step+1],
   ];
   const stats={};
   for(const [name,run,valid] of cases){
     const times=[],counts=[];
     for(let i=-warmups;i<runs;i++){
-      // Every measured write is a fresh, committed media advance. Pass
-      // intervening synthetic quizzes outside the clock, never replay an ID.
-      if(name==='progress')while(steps[step].kind==='quiz')check((await advance()).body.passed,'quiz');
+      // Answer each intervening quiz once, outside the timed media advance.
+      if(name==='progress'){
+        for(;steps[step].kind==='quiz';step++){
+          const {status,body}=await advance();
+          check(status===200&&body.next===step+1&&body.answer===steps[step].answer,'quiz');
+        }
+      }
       counter.n=0;
       const start=performance.now();
       const result=await run();
       const ms=performance.now()-start;
       check(result.status===200&&valid(result.body),name);
+      if(name==='progress')step++;
       if(i>=0){times.push(ms);counts.push(counter.n)}
     }
     check(new Set(counts).size===1,name+' query variance');

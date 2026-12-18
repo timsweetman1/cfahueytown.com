@@ -43,3 +43,6 @@ export async function requireDisposable(db){
   if(rows.length!==1||!['staging','test'].includes(rows[0].kind))refuse('This database is not marked staging or test. Database tools only run on disposable databases.');
   return rows[0].kind;
 }
+export async function disposableDatabase(db){
+  try{await requireDisposable(db);return true}catch(error){if(error.code==='ORIENTATION_ENVIRONMENT')return false;throw error}
+}

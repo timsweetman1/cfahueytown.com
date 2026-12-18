@@ -4,6 +4,19 @@ import {hasPeople,ownedBy,personSince} from './persons.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
 
+const installed=new WeakSet();
+export async function hasVersions(db){
+  if(installed.has(db))return true;
+  const {rows:[row]}=await db.query("SELECT to_regclass('orientation.course_assignments') IS NOT NULL AS ready");
+  if(row.ready)installed.add(db);
+  return row.ready;
+}
+
+export const currentPin=`SELECT ca.version,st.status FROM orientation.logins l
+  JOIN LATERAL (SELECT version FROM orientation.course_assignments a WHERE a.person_id=l.person_id ORDER BY a.id DESC LIMIT 1) ca ON true
+  JOIN LATERAL (SELECT status FROM orientation.course_version_status s WHERE s.version=ca.version ORDER BY s.id DESC LIMIT 1) st ON true
+  WHERE l.email=$1 AND l.valid_until IS NULL`;
+
 // The original attempt keeps its immutable release key. A repeat has its own
 // activity namespace. Both point to the same version of the learning material.
 // Once people exist, a person's records follow them across a login change.
@@ -30,29 +43,41 @@ function decode(row){
   }
   return {receipt:row?.receipt??null,completed_at:row?.completed_at??null,acknowledgments:statements};
 }
+// Display course steps starting at 1. Retain every historical miss in the
+// count, even when the old course allowed multiple attempts at one step.
+const activityStats=`coalesce(max(a.step+1),0) AS progress,count(*) FILTER(WHERE NOT a.passed) AS retries,
+  coalesce(array_agg(DISTINCT a.step+1 ORDER BY a.step+1) FILTER(WHERE NOT a.passed),'{}') AS "missedSteps"`;
+
 export async function history(db,input,version,total){
   const email=normalize(input.email);
   // A released address is not a learner any more: its person is found under
   // the address they sign in with now.
   const people=await hasPeople(db),owned=ownedBy(people,'email','$1');
+  // A version keeps one activity key even when a person is pinned to it again.
+  const versions=people&&await hasVersions(db)?`UNION ALL (
+    SELECT DISTINCT ON (ca.version) 1,ca.version,ca.assigned_at,ca.assigned_by::text,ca.version,v.steps
+    FROM orientation.logins l JOIN orientation.course_assignments ca USING(person_id)
+    JOIN orientation.course_versions v USING(version)
+    WHERE l.email=$1 AND l.valid_until IS NULL ORDER BY ca.version,ca.id DESC)`:'';
   const {rows}=await db.query(`WITH rounds AS (
-    SELECT 1 AS cycle,$2::text AS k,${personSince(people,'$1','created_at')} AS assigned_at,NULL::text AS assigned_by
+    SELECT 1 AS cycle,$2::text AS k,${personSince(people,'$1','created_at')} AS assigned_at,NULL::text AS assigned_by,
+      $2::text AS version,$3::int AS total
       FROM orientation.accounts WHERE email=$1 AND NOT manager${people?' AND NOT orientation.address_released($1)':''}
     UNION ALL
-    SELECT cycle,activity_key,assigned_at,assigned_by FROM orientation.recertifications
+    SELECT cycle,activity_key,assigned_at,assigned_by,course_version,$3 FROM orientation.recertifications
       WHERE ${owned} AND course_version=$2
+    ${versions}
     )
-    SELECT r.*,coalesce(stat.progress,0) AS progress,stat.retries,sign.receipt,sign.completed_at,sign.response
+    SELECT r.*,stat.*,sign.receipt,sign.completed_at,sign.response
     FROM rounds r
-    LEFT JOIN LATERAL (SELECT max(step+1) FILTER(WHERE passed) AS progress,
-      count(*) FILTER(WHERE NOT passed)::int AS retries FROM orientation.activity
+    LEFT JOIN LATERAL (SELECT ${activityStats} FROM orientation.activity a
       WHERE ${owned} AND version=r.k) stat ON true
     LEFT JOIN LATERAL (SELECT at AS completed_at,request_id AS receipt,response
-      FROM orientation.activity WHERE ${owned} AND version=r.k AND step=$3 AND passed
-      ORDER BY at,request_id LIMIT 1) sign ON true ORDER BY r.cycle DESC`,[email,version,total-1]);
+      FROM orientation.activity WHERE ${owned} AND version=r.k AND step=r.total-1 AND passed
+      ORDER BY at,request_id LIMIT 1) sign ON true ORDER BY r.assigned_at DESC,r.cycle DESC`,[email,version,total]);
   requireValue(rows.length,404,'Learner not found.');
-  return {cycles:rows.map(({k,cycle,progress,retries,assigned_at,assigned_by,...row})=>({
-    cycle,cycleKey:k,version,progress,retries,assigned_at,assigned_by,...decode(row)
+  return {cycles:rows.map(({k,retries,receipt,completed_at,response,...row})=>({
+    ...row,cycleKey:k,retries:Number(retries),...decode({receipt,completed_at,response})
   }))};
 }
 export async function recertify(db,actor,input,{version,total,config}){
@@ -87,9 +112,38 @@ export async function recertify(db,actor,input,{version,total,config}){
     return {assigned:records.length};
   });
 }
+// Resolve the latest pin and its activity in bulk, including previous logins.
+// The owner also needs the current person and staff status for unpinned rows.
+async function currentPeople(db,version,total,withStaff){
+  const staff=withStaff?`,l.person_id,EXISTS (SELECT 1 FROM orientation.active_grants g
+    WHERE g.person_id=l.person_id AND g.role IN ('trainer','shift_leader','admin','owner')) AS staff`:'';
+  const {rows}=await db.query(`WITH pins AS (
+    SELECT DISTINCT ON (ca.person_id) ca.person_id,ca.version,ca.assigned_at,v.steps
+    FROM orientation.course_assignments ca JOIN orientation.course_versions v USING(version)
+    ORDER BY ca.person_id,ca.id DESC
+  ), activity AS (
+    SELECT p.person_id,${activityStats},max(a.at) AS updated,
+      min(a.at) FILTER(WHERE a.step=p.steps-1 AND a.passed) AS completed_at
+    FROM pins p JOIN orientation.logins h USING(person_id)
+    JOIN orientation.activity a ON a.email=h.email AND a.version=p.version
+    GROUP BY p.person_id
+  ), prior AS (
+    SELECT h.person_id,min(a.at) AS completed_at FROM orientation.activity a
+    JOIN orientation.logins h ON h.email=a.email JOIN pins p USING(person_id)
+    WHERE a.version=$1 AND a.step=$2-1 AND a.passed GROUP BY h.person_id
+  )
+  SELECT l.email,p.version AS "cycleKey",p.assigned_at,p.steps AS total,
+    coalesce(a.progress,0) AS progress,coalesce(a.retries,0) AS retries,coalesce(a."missedSteps",'{}') AS "missedSteps",
+    a.updated,a.completed_at,prior.completed_at AS previous_completed_at${staff}
+  FROM orientation.logins l ${withStaff?'LEFT':''} JOIN pins p USING(person_id)
+  LEFT JOIN activity a ON a.person_id=l.person_id LEFT JOIN prior ON prior.person_id=l.person_id
+  WHERE l.valid_until IS NULL`,[version,total]);
+  return new Map(rows.map(row=>[row.email,row]));
+}
+
 // An address released by a login change is not listed: its person is listed
 // under the address they sign in with now, with all of their records.
-export async function roster(db,version,total){
+export async function roster(db,version,total,{withStaff=false}={}){
   const people=await hasPeople(db);
   // Resolve historical addresses once for the entire roster. Keep the
   // unmigrated query independent of the people schema.
@@ -103,24 +157,34 @@ export async function roster(db,version,total){
         ON h.person_id=l.person_id
     WHERE l.person_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM orientation.logins old WHERE old.email=a.email))`
     :'orientation.accounts';
-  const owned=column=>people?`${column}=ANY(a.aliases)`:`${column}=a.email`;
-  return (await db.query(`SELECT a.email,coalesce(a.display_name,'') AS name,a.active,a.manager,
-    a.password_hash IS NOT NULL AS enrolled,coalesce(r.cycle,1) AS cycle,
-    coalesce(r.activity_key,$1) AS "cycleKey",coalesce(r.assigned_at,${people?'a.since':'a.created_at'}) AS assigned_at,
-    a.active AND NOT a.manager AND a.password_hash IS NULL AND a.invite_hash IS NULL AND
-      a.invite_expires IS NULL AND i.email IS NULL AS staged,
-    coalesce(p.progress,0) AS progress,p.retries,p.updated,p.completed_at,
-    i.sent_at AS email_sent,i.requested_at AS email_requested,a.invite_expires,
-    prior.completed_at AS previous_completed_at
-    FROM ${accounts} a LEFT JOIN orientation.invitation_emails i ON i.email=a.email
-    LEFT JOIN LATERAL (SELECT activity_key,cycle,assigned_at FROM orientation.recertifications
-       WHERE ${owned('email')} AND course_version=$1 ORDER BY cycle DESC LIMIT 1) r ON true
-    LEFT JOIN LATERAL (SELECT max(step+1) FILTER(WHERE passed) AS progress,count(*) FILTER(WHERE NOT passed) AS retries,
-       max(at) AS updated,min(at) FILTER(WHERE step=$2 AND passed) AS completed_at FROM orientation.activity
-       WHERE ${owned('email')} AND version=coalesce(r.activity_key,$1)) p ON true
-    LEFT JOIN LATERAL (SELECT min(t.at) AS completed_at FROM orientation.activity t
-       WHERE r.cycle IS NOT NULL AND ${owned('t.email')} AND t.step=$2 AND t.passed AND
-       t.version=coalesce((SELECT activity_key FROM orientation.recertifications
-         WHERE ${owned('email')} AND course_version=$1 AND cycle=r.cycle-1),$1)) prior ON true
-    ORDER BY a.created_at DESC,a.email`,[version,total-1])).rows;
+  const owned=column=>people?`${column}=ANY(acct.aliases)`:`${column}=acct.email`;
+  const versions=people&&await hasVersions(db);
+  const [{rows},byEmail]=await Promise.all([
+    db.query(`SELECT acct.email,coalesce(acct.display_name,'') AS name,acct.active,acct.manager,
+      acct.password_hash IS NOT NULL AS enrolled,coalesce(r.cycle,1) AS cycle,
+      coalesce(r.activity_key,$1) AS "cycleKey",coalesce(r.assigned_at,${people?'acct.since':'acct.created_at'}) AS assigned_at,
+      acct.active AND NOT acct.manager AND acct.password_hash IS NULL AND acct.invite_hash IS NULL AND
+        acct.invite_expires IS NULL AND i.email IS NULL AS staged,
+      $2::int AS total,false AS pinned,p.*,
+      i.sent_at AS email_sent,i.requested_at AS email_requested,acct.invite_expires,
+      prior.completed_at AS previous_completed_at
+      FROM ${accounts} acct LEFT JOIN orientation.invitation_emails i ON i.email=acct.email
+      LEFT JOIN LATERAL (SELECT activity_key,cycle,assigned_at FROM orientation.recertifications
+        WHERE ${owned('email')} AND course_version=$1 ORDER BY cycle DESC LIMIT 1) r ON true
+      LEFT JOIN LATERAL (SELECT ${activityStats},
+        max(at) AS updated,min(at) FILTER(WHERE step=$2-1 AND passed) AS completed_at FROM orientation.activity a
+        WHERE ${owned('email')} AND version=coalesce(r.activity_key,$1)) p ON true
+      LEFT JOIN LATERAL (SELECT min(t.at) AS completed_at FROM orientation.activity t
+        WHERE r.cycle IS NOT NULL AND ${owned('t.email')} AND t.step=$2-1 AND t.passed AND
+        t.version=coalesce((SELECT activity_key FROM orientation.recertifications
+          WHERE ${owned('email')} AND course_version=$1 AND cycle=r.cycle-1),$1)) prior ON true
+      ORDER BY acct.created_at DESC,acct.email`,[version,total]),
+    versions?currentPeople(db,version,total,withStaff):new Map()
+  ]);
+  for(const row of rows){
+    const person=byEmail.get(row.email);
+    if(person?.cycleKey)Object.assign(row,person,{cycle:1,pinned:true});
+    else if(withStaff&&person){row.person_id=person.person_id;row.staff=person.staff}
+  }
+  return rows;
 }

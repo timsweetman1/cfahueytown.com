@@ -1,5 +1,6 @@
 import {cp,mkdir,readdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {basename,join} from 'node:path';
 import {build,transform} from 'esbuild';
 
 const out='public/orientation-ui';
@@ -26,6 +27,13 @@ const [course,staff,records]=await Promise.all([
 const {metafile}=await build({
   entryPoints:{app:'orientation/ui/boot.ts'},outdir:out,bundle:true,format:'esm',splitting:true,metafile:true,
   entryNames:'assets/[name]-[hash]',chunkNames:'assets/[name]-[hash]',
+  // The two players are mutually exclusive. Bundle the small checkpoint UI
+  // into each so opening one never waits for a second module round trip.
+  plugins:[{name:'player-checkpoints',setup(build){
+    build.onResolve({filter:/^\.\/checkpoint$/},({resolveDir,importer})=>({
+      path:join(resolveDir,'checkpoint.tsx'),suffix:'?'+basename(importer)
+    }));
+  }}],
   minify:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"',
     STAFF_STYLES:JSON.stringify(staff),RECORDS_STYLES:JSON.stringify(records)}
 });
