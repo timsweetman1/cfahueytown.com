@@ -7,7 +7,7 @@
 Use the hosted staging link and passcode Tim already has. Choose **Maya Learner** under **Sign in as**, check the next lesson on **Welcome back**, then tap **Resume**. Use only synthetic data. The role picker signs into an existing practice account, so first-time activation needs a separate invitation check.
 
 1. Open the film and try the phone controls. Tap right to advance, tap left to go back, hold to pause and release to resume. Try captions, sound and the transcript.
-2. Interrupt a lesson, return and check the next action and saved position. Miss a checkpoint, watch the explanation and retry. Confirm that advancing past an unanswered checkpoint is blocked.
+2. Interrupt a lesson, return and check the next action and saved position. At a checkpoint, confirm that tapping the edges or swiping cannot change the question. Close and resume the same question. A correct choice turns green for a second. A miss shows the correct answer and any explanation until you choose **Next**.
 3. Review the acknowledgments and choose **Sign and finish**. Reopen the dated receipt. Switch accounts and check that the previous learner’s screen stays hidden.
 
 The learner phone path is the MVP. Course progress follows the assigned release. Completion records the wording the learner accepted. A station still needs a leader’s separate sign-off.

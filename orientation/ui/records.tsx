@@ -3,13 +3,13 @@ import {useEffect, useRef, useState, type ReactNode} from 'react';
 type Service = (op:string,input?:object)=>Promise<any>;
 type Row = {
   email:string; name:string; active:boolean; manager:boolean; enrolled:boolean; staged:boolean;
-  progress:number; retries:number|string; updated:string|null; email_sent:string|null;
+  progress:number; total:number; pinned:boolean; missedSteps:number[]; retries:number|string; updated:string|null; email_sent:string|null;
   email_requested:string|null; invite_expires:string|null; cycle:number; cycleKey:string;
   completed_at:string|null; previous_completed_at:string|null; assigned_at:string|null;
 };
 type Cycle = {
   cycle:number; cycleKey:string; version:string; assigned_at:string|null; assigned_by:string|null;
-  progress:number; completed_at:string|null; acknowledgments:string[]; receipt:string|null; retries:number;
+  progress:number; total:number; missedSteps:number[]; completed_at:string|null; acknowledgments:string[]; receipt:string|null; retries:number;
 };
 type Preview = {
   rows:{line:number;email:string;name:string;status:'new'|'existing'|'duplicate'|'invalid'|'protected'|'inactive';reason:string}[];
@@ -31,23 +31,23 @@ const central = new Intl.DateTimeFormat('en-US',{
 function date(value:string|null){
   return value && Number.isFinite(Date.parse(value)) ? central.format(new Date(value)) : '';
 }
-function state(r:Row,total:number):Filter {
+function state(r:Row):Filter {
   if(r.manager)return 'manager';
   if(!r.active)return 'inactive';
   if(r.staged)return 'staged';
   if(!r.enrolled)return r.invite_expires && Date.parse(r.invite_expires)<=Date.now()?'expired':'invited';
-  if(total>0 && r.progress>=total)return 'complete';
+  if(r.total>0 && r.progress>=r.total)return 'complete';
   return r.progress?'progress':'ready';
 }
-function status(r:Row,total:number){
-  const stage=state(r,total);
+function status(r:Row){
+  const stage=state(r);
   if(stage==='invited')return r.email_sent?'Setup email sent':r.email_requested?'Email queued':'Invited';
   if(stage==='complete')return 'Completed and acknowledged';
   if(stage==='manager')return 'Manager';
   return labels[stage];
 }
 const canStageInvite=(r:Row)=>r.active&&!r.manager&&r.staged&&!r.enrolled;
-const canRepeat=(r:Row,total:number)=>r.active&&r.enrolled&&state(r,total)==='complete' && !!r.completed_at && !!r.cycleKey;
+const canRepeat=(r:Row)=>!r.pinned&&r.active&&r.enrolled&&state(r)==='complete' && !!r.completed_at && !!r.cycleKey;
 const keyFor=(r:Row)=>JSON.stringify([r.email,r.cycleKey]);
 const csvField=(value:string)=>'"'+value.replaceAll('"','""')+'"';
 function download(filename:string, rows:unknown[][]) {
@@ -63,11 +63,11 @@ function download(filename:string, rows:unknown[][]) {
   document.body.append(link); link.click(); link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-function exportRoster(people:Row[],total:number){
+function exportRoster(people:Row[]){
   download('orientation-progress',[
-    ['Name','Email','Status','Cycle','Assigned (Central)','Steps completed','Total steps','Quiz retries',
+    ['Name','Email','Status','Cycle','Assigned (Central)','Steps completed','Total steps','Incorrect answers','Missed checkpoint steps',
      'Last activity (Central)','Acknowledged (Central)','Prior acknowledgment (Central)','Setup email sent (Central)','Setup expires (Central)'],
-    ...people.map(r=>[r.name,r.email,status(r,total),r.cycle,date(r.assigned_at),r.progress,total,r.retries,
+    ...people.map(r=>[r.name,r.email,status(r),r.cycle,date(r.assigned_at),r.progress,r.total,r.retries,r.missedSteps.join(', '),
       date(r.updated),date(r.completed_at),date(r.previous_completed_at),date(r.email_sent),date(r.invite_expires)])
   ]);
 }
@@ -86,13 +86,13 @@ function Modal({title,close,busy,children}:{title:string;close:()=>void;busy:boo
     {children}
   </dialog>;
 }
-function History({call,person,total}:{call:Service;person:Row;total:number}){
+function History({call,person}:{call:Service;person:Row}){
   const [cycles,setCycles]=useState<Cycle[]|null>(null);
   const [error,setError]=useState('');
   useEffect(()=>{
     let alive=true;
     call('people',{action:'history',email:person.email})
-      .then(d=>{if(alive)setCycles([...d.cycles].sort((a,b)=>b.cycle-a.cycle))})
+      .then(d=>{if(alive)setCycles(d.cycles)})
       .catch(e=>{if(alive)setError(e.message)});
     return ()=>{alive=false};
   },[call,person.email]);
@@ -101,14 +101,15 @@ function History({call,person,total}:{call:Service;person:Row;total:number}){
     <p className="rec-muted">These records document orientation acknowledgment. Workstream handles official handbook signatures separately. A trainer confirms station readiness.</p>
     {error?<p role="alert">{error}</p>:!cycles?<p role="status">Loading history…</p>:!cycles.length?<p>No assignments yet.</p>:<>
       <button onClick={()=>download('orientation-history',[
-        ['Name','Email','Cycle','Version','Assigned (Central)','Assigned by','Steps completed','Quiz retries','Acknowledged (Central)','Receipt','Statements acknowledged'],
-        ...cycles.map(c=>[person.name,person.email,c.cycle,c.version,date(c.assigned_at),c.assigned_by,c.progress,c.retries,
+        ['Name','Email','Cycle','Version','Assigned (Central)','Assigned by','Steps completed','Incorrect answers','Missed checkpoint steps','Acknowledged (Central)','Receipt','Statements acknowledged'],
+        ...cycles.map(c=>[person.name,person.email,c.cycle,c.version,date(c.assigned_at),c.assigned_by,c.progress,c.retries,c.missedSteps.join(', '),
           date(c.completed_at),c.receipt,c.completed_at?c.acknowledgments.join(' | '):''])
       ])}>Download history CSV</button>
       {cycles.map(c=><section className="rec-cycle" key={c.cycleKey}>
-        <h3>Cycle {c.cycle} · {c.completed_at?'Acknowledged':c.progress?'In progress':'Not started'}</h3>
+        <h3>{c.version} · Cycle {c.cycle} · {c.completed_at?'Acknowledged':c.progress?'In progress':'Not started'}</h3>
         <p>{c.completed_at && <><strong>{date(c.completed_at)}</strong><br/></>}
-          {c.progress} of {total} steps · {c.retries} quiz retries<br/>
+          {c.progress} of {c.total} steps · Incorrect answers {c.retries}<br/>
+          {c.missedSteps.length>0&&<>Missed checkpoint steps {c.missedSteps.join(', ')}<br/></>}
           {c.assigned_at?'Assigned '+date(c.assigned_at):'Assignment date unavailable'}{c.assigned_by?' by '+c.assigned_by:''}</p>
         {c.completed_at && (c.acknowledgments.length?
           <><strong>Statements acknowledged</strong><ul>{c.acknowledgments.map((s,i)=><li key={i}>{s}</li>)}</ul></>:
@@ -119,8 +120,8 @@ function History({call,person,total}:{call:Service;person:Row;total:number}){
   </>;
 }
 type Commit=(job:()=>Promise<string>, focus?:Filter)=>void;
-function AddPeople({call,rows,total,busy,commit,selectMatches}:{
-  call:Service;rows:Row[];total:number;busy:boolean;commit:Commit;selectMatches:(people:Row[])=>void;
+function AddPeople({call,rows,busy,commit,selectMatches}:{
+  call:Service;rows:Row[];busy:boolean;commit:Commit;selectMatches:(people:Row[])=>void;
 }){
   const [mode,setMode]=useState<'one'|'file'>('one');
   const [email,setEmail]=useState(''),[name,setName]=useState('');
@@ -141,7 +142,7 @@ function AddPeople({call,rows,total,busy,commit,selectMatches}:{
   if(preview){
     const added=preview.rows.filter(r=>r.status==='new');
     const existing=new Set(preview.rows.filter(r=>r.status==='existing').map(r=>r.email));
-    const matches=rows.filter(r=>existing.has(r.email)&&canRepeat(r,total));
+    const matches=rows.filter(r=>existing.has(r.email)&&canRepeat(r));
     return <>
       <p><strong>{added.length} new · {preview.rows.length-added.length} skipped</strong></p>
       <p>Confirm to add new learners and queue a personal setup email for each of them. Skipped rows receive no email.</p>
@@ -198,10 +199,10 @@ const actions:Record<Action,{name:string;description:string}>={
   bulkInvite:{name:'Send setup emails',description:'Queue personal setup links only for the selected learners awaiting invitation.'},
   recertify:{name:'Assign full orientation again',description:'Each selected learner will repeat the full course, all checkpoints and a new dated acknowledgment. Prior records stay on file. Existing passwords still work. No email will be sent.'}
 };
-function Learner({row:r,total,busy,selected,toggle,open}:{
-  row:Row;total:number;busy:boolean;selected:boolean;toggle:()=>void;open:(p:Panel)=>void;
+function Learner({row:r,busy,selected,toggle,open}:{
+  row:Row;busy:boolean;selected:boolean;toggle:()=>void;open:(p:Panel)=>void;
 }){
-  const invite=canStageInvite(r), repeat=canRepeat(r,total);
+  const invite=canStageInvite(r), repeat=canRepeat(r);
   const accountActions:Action[]=!r.active?['invite']:invite?['bulkInvite','revoke']:r.enrolled?['reset','revoke']:['resend','revoke'];
   return <li className="rec-learner">
     <div className="rec-identity">
@@ -210,14 +211,15 @@ function Learner({row:r,total,busy,selected,toggle,open}:{
           disabled={busy} checked={selected} onChange={toggle}/>
       </label>}
       <div><b>{r.name||r.email}</b>{r.name&&<div className="rec-muted">{r.email}</div>}
-        <span className="rec-status" data-state={state(r,total)}>{status(r,total)}</span>
-        {!r.staged&&r.active&&!r.enrolled&&r.invite_expires&&<small>{state(r,total)==='expired'?'Expired':'Setup expires'} {date(r.invite_expires)}</small>}
+        <span className="rec-status" data-state={state(r)}>{status(r)}</span>
+        {!r.staged&&r.active&&!r.enrolled&&r.invite_expires&&<small>{state(r)==='expired'?'Expired':'Setup expires'} {date(r.invite_expires)}</small>}
       </div>
     </div>
     <div className="rec-metrics">
-      <strong>Cycle {r.cycle||1} · {r.progress} / {total} steps</strong>
-      <progress aria-label={'Course progress for '+r.email} value={r.progress} max={total}/>
-      <small>Quiz retries · {r.retries}</small>
+      <strong>Cycle {r.cycle||1} · {r.progress} / {r.total} steps</strong>
+      <progress aria-label={'Course progress for '+r.email} value={r.progress} max={r.total}/>
+      <small>Incorrect answers · {r.retries}</small>
+      {r.missedSteps.length>0&&<small>Missed checkpoint steps {r.missedSteps.join(', ')}</small>}
     </div>
     <div className="rec-dates">
       {r.completed_at?<><strong>Acknowledged</strong><span>{date(r.completed_at)}</span></>:
@@ -306,7 +308,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
         return 'Setup emails queued · '+d.queued+'. Check the roster for sent status.';
       },'all');
     }else if(action==='recertify'){
-      if(!people.every(r=>canRepeat(r,total)))return;
+      if(!people.every(r=>canRepeat(r)))return;
       commit(async()=>{
         const d=await call('people',{action:'recertify',people:people.map(({email,cycleKey})=>({email,cycleKey}))});
         return 'Repeat assignments · '+d.assigned+'. Share the sign-in link with these learners. No email was sent.';
@@ -330,11 +332,11 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
   }
 
   const q=search.trim().toLowerCase();
-  const visible=rows.filter(r=>(filter==='all'||(filter==='recert'&&r.active&&!r.manager&&r.cycle>1&&r.progress<total)||state(r,total)===filter)&&
+  const visible=rows.filter(r=>(filter==='all'||(filter==='recert'&&r.active&&!r.manager&&r.cycle>1&&r.progress<r.total)||state(r)===filter)&&
     (!q||r.email.toLowerCase().includes(q)||r.name?.toLowerCase().includes(q)));
   const groups=[
     {action:'bulkInvite' as const,rows:visible.filter(canStageInvite),label:'awaiting invitation',verb:'Invite'},
-    {action:'recertify' as const,rows:visible.filter(r=>canRepeat(r,total)),label:'eligible completions',verb:'Recertify'}
+    {action:'recertify' as const,rows:visible.filter(r=>canRepeat(r)),label:'eligible completions',verb:'Recertify'}
   ];
   const summary:Filter[]=['all','invited','progress','complete'];
   const inactive=busy||stale||!total;
@@ -361,7 +363,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
     </div>
     {total>0&&<div className="rec-summary" aria-label="Roster summary">
       {summary.map(k=><button key={k} aria-pressed={filter===k} disabled={busy} onClick={()=>changeFilter(k)}>
-        <strong>{k==='all'?rows.length:rows.filter(r=>state(r,total)===k).length}</strong>
+        <strong>{k==='all'?rows.length:rows.filter(r=>state(r)===k).length}</strong>
         {labels[k]}
       </button>)}
     </div>}
@@ -375,7 +377,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
         </select></label>
         <div className="rec-actions">
           <button disabled={busy} onClick={refresh}>Refresh</button>
-          <button disabled={inactive||!visible.length} onClick={()=>exportRoster(visible,total)}>Download CSV ({visible.length})</button>
+          <button disabled={inactive||!visible.length} onClick={()=>exportRoster(visible)}>Download CSV ({visible.length})</button>
         </div>
       </div>
       <div className="rec-between rec-count">
@@ -400,17 +402,17 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
       })}
       {total>0&&!visible.length&&<p className="rec-empty">{rows.length?'No accounts match. Try another name or status.':'Add a learner or import a CSV to get started.'}</p>}
       <ul className="rec-people">{visible.map(r=>
-        <Learner key={keyFor(r)} row={r} total={total} busy={inactive} open={open}
+        <Learner key={keyFor(r)} row={r} busy={inactive} open={open}
           selected={selected.has(keyFor(r))} toggle={()=>choose([r],!selected.has(keyFor(r)))}/>
       )}</ul>
     </section>
     <p className="rec-muted">Completion confirms orientation acknowledgment only. Collect official handbook signatures in Workstream and confirm station readiness with a trainer.</p>
     {panel&&<Modal close={()=>setPanel(null)} busy={busy}
       title={panel.kind==='add'?'Add people':panel.kind==='history'?'Orientation history':actions[panel.action].name}>
-      {panel.kind==='add'?<AddPeople call={call} rows={rows} total={total} busy={busy} commit={commit}
+      {panel.kind==='add'?<AddPeople call={call} rows={rows} busy={busy} commit={commit}
         selectMatches={people=>{changeFilter('complete');setSelected(new Set(people.map(keyFor)));setPanel(null);
           setNotice('Selected '+people.length+' matched completions. Check the names before assigning again.');showResult()}}/>:
-        panel.kind==='history'?<History call={call} person={panel.person} total={total}/>:<>
+        panel.kind==='history'?<History call={call} person={panel.person}/>:<>
           <p>{actions[panel.action].description}</p>
           <p><strong>Selected learners · {panel.people.length}</strong></p>
           <ul className="rec-list">{panel.people.map(r=><li key={r.email}>

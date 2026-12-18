@@ -19,18 +19,8 @@ export async function ownerRead(db,user,access,query){
   WHERE g.role IN ('trainer','shift_leader','admin','owner') AND g.valid_from<=now()
   AND (g.valid_until IS NULL OR g.valid_until>now())
   AND NOT EXISTS (SELECT 1 FROM orientation.grant_revocations r WHERE r.grant_id=g.id)`)).rows.map(g=>g.person_id));
- const pins=(await db.query(`SELECT DISTINCT ON (ca.person_id) ca.person_id,ca.version,ca.assigned_at,v.steps,
-  (SELECT max(step+1) FILTER(WHERE passed) FROM orientation.activity a WHERE a.version=ca.version
-   AND a.email IN(SELECT email FROM orientation.logins WHERE person_id=ca.person_id)) AS progress,
-  (SELECT max(at) FROM orientation.activity a WHERE a.version=ca.version
-   AND a.email IN(SELECT email FROM orientation.logins WHERE person_id=ca.person_id)) AS updated
-  FROM orientation.course_assignments ca JOIN orientation.course_versions v USING(version)
-  ORDER BY ca.person_id,ca.id DESC`)).rows;
  for(const row of rows){
   const person=logins.find(l=>l.email===row.email)?.person_id;
-  const pin=pins.find(p=>p.person_id===person);
-  row.total=pin?.steps??total;
-  if(pin){row.progress=pin.progress??0;row.updated=pin.updated;row.assigned_at=pin.assigned_at;row.cycle=1}
   const mine=assignments.filter(a=>a.person_id===person);
   const states=mine.map(a=>({...a,...progress(a.body.sections,observations.filter(o=>o.assignment_id===a.id))}));
   const open=states.filter(a=>!a.approved),levels=open.flatMap(a=>a.steps.map(s=>s.latest?.level??null));

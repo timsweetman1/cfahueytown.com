@@ -5,8 +5,13 @@ export function requireAdmin(access){
 export async function adminRead(db,access,query){
  requireAdmin(access);
  if(query.action==='audit'){
-  const {rows}=await db.query(`SELECT command_id::text AS id,op,person_id::text AS actor,at FROM orientation.commands
-   UNION ALL SELECT id::text,'training.'||kind,actor::text,at FROM orientation.training_events ORDER BY at,id`);
+  const {rows}=await db.query(`SELECT command_id::text AS id,op,person_id::text AS actor,at,
+     NULL::text AS version,NULL::int AS step FROM orientation.commands
+   UNION ALL SELECT id::text,'training.'||kind,actor::text,at,NULL,NULL FROM orientation.training_events
+   UNION ALL SELECT a.request_id::text,'checkpoint.missed',l.person_id::text,a.at,a.version,a.step+1
+     FROM orientation.activity a LEFT JOIN orientation.logins l ON l.email=a.email
+     WHERE NOT a.passed AND $1
+   ORDER BY at,id`,[access.capabilities.has('roster.read')]);
   return {rows};
  }
  const {rows:releases}=await db.query(`SELECT v.version,coalesce((SELECT s.status FROM orientation.course_version_status s
