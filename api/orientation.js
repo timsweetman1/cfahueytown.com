@@ -1,19 +1,42 @@
+import {ownerRead} from '../orientation/server/owner.js';
+import {adminRead} from '../orientation/server/admin.js';
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
 import {database} from '../orientation/server/store.js';
-import {account,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
+import {sessionAccess,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
+import {requireCapability} from '../orientation/server/access.js';
+import {grants} from '../orientation/server/grants.js';
+import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
+import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
+import {pinnedVersion,versionedCourse,versionedProgress} from '../orientation/server/course-versions.js';
+import {versionedMedia} from '../orientation/server/media.js';
+import {mediaStore} from '../orientation/server/media-store.js';
+import {training,trainingOps} from '../orientation/server/training.js';
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
-export async function handle(req,res,getDb=database){
+const managerOnly='Manager sign-in required.';
+async function courseFor(db,user,access){
+  const owner=access.capabilities.has('roster.read');
+  const pin=await pinnedVersion(db,user.email);
+  if(pin)return {...await versionedCourse(db,user.email,pin),owner};
+  const [result,round]=await Promise.all([course(db),currentCycle(db,user.email,version)]);
+  const initial=await baseline(db,user.email,round.cycleKey);
+  const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
+  return {...result.public,...round,version,initial,signoff,owner};
+}
+// `getStore` returns the private media store, or null where none is configured.
+export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Cache-Control','private, no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST'};
+    const allowed={owner:'GET',admin:'GET',state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
+      // Outside a staging run these ops do not exist, and answer like any unknown op.
+      ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
     if(method==='POST'){
       const host=req.headers.host;
@@ -35,6 +58,12 @@ export async function handle(req,res,getDb=database){
       await importFile(db,input.token,input.name,Buffer.from(input.bytes,'base64'));
       return send(res,200,{ok:true});
     }
+    // Before any session check, so a staging op on a non-staging database answers like no op at all.
+    if(Object.hasOwn(stagingOps,op))await requireStaging(db);
+    if(op==='stagingLogin'){
+      res.setHeader('Set-Cookie',cookie(await stagingLogin(db,input)));
+      return send(res,200,{ok:true});
+    }
     if(op==='login'||op==='activate'){
       const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-real-ip']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
       await limit(db,'ip:'+ip,100);
@@ -48,11 +77,40 @@ export async function handle(req,res,getDb=database){
       res.setHeader('Set-Cookie',cookie());
       return send(res,200,{ok:true});
     }
-    const user=await account(db,token);
-    if(op==='state')return send(res,200,{user});
-    requireValue(user,401,'Sign in to continue.');
+    const {user,access=null}=await sessionAccess(db,token);
+    // A learner's state names no staff route and carries no staff counts.
+    if(op==='state'){
+      const session=access&&{email:user.email,manager:access.capabilities.has('roster.read'),
+        capabilities:[...access.capabilities].sort(),home:access.home};
+      // Only the course and learner landing routes opt in. Keep the normal
+      // state response small and never include a media link or an answer key.
+      const open=req.query.open;
+      const learner=session&&!session.manager&&!access.capabilities.has('training.observe')&&!access.capabilities.has('training.lead');
+      if(session&&(open==='course'||(open==='start'&&learner)))
+        return send(res,200,{user:session,course:await courseFor(db,user,access)});
+      return send(res,200,{user:session});
+    }
+    requireValue(access,401,'Sign in to continue.');
+    // Station training. GET ops read their parameters from the query string.
+    if(Object.hasOwn(trainingOps,op))return send(res,200,await training(db,user,access,op,method==='GET'?req.query:input));
+    if(op==='owner')return send(res,200,await ownerRead(db,user,access,req.query));
+    if(op==='admin')return send(res,200,await adminRead(db,access,req.query));
+    if(op==='sink'){
+      requireCapability(access,'roster.read',managerOnly);
+      return send(res,200,await sinkEntries(db));
+    }
+    if(op==='grants'){
+      requireCapability(access,'grants.staff','You do not have access to change this.');
+      return send(res,200,await grants(db,user,input));
+    }
+    if(op==='identity'){
+      requireCapability(access,'identity.update','Only an owner can change someone\'s sign-in address.');
+      return send(res,200,await identity(db,user,input,config));
+    }
     if(op==='roster'||op==='manage'||op==='people'){
-      requireValue(user.manager,403,'Manager sign-in required.');
+      const reads=op==='roster'||input.action==='history';
+      requireCapability(access,reads?'roster.read':'roster.write',managerOnly);
+      requireValue(user.manager,403,managerOnly);
       if(op==='roster')return send(res,200,{rows:await roster(db,version,total),total});
       if(op==='people'){
         if(input.action==='history')return send(res,200,await history(db,input,version,total));
@@ -61,15 +119,18 @@ export async function handle(req,res,getDb=database){
       }
       // Only individual mailbox addresses can be grant targets.
       requireValue(!/[,;<>\s]/.test(normalize(input.email)),400,'Enter one learner email address.');
-      const job=await manage(db,input,config);
+      const job=await manage(db,user,input,config);
       return send(res,200,job.id?await dispatchInvitation(db,job):job);
     }
-    if(op==='course'){
-      const result=await course(db);
-      const round=await currentCycle(db,user.email,version);
-      const initial=await baseline(db,user.email,round.cycleKey);
-      const signoff=initial===total?await evidence(db,user.email,round.cycleKey,total):null;
-      return send(res,200,{...result.public,...round,version,initial,signoff,owner:user.manager});
+    // A learner pinned to a newer version takes it; everyone else takes 2026-11-16.1 exactly as before.
+    if(op==='course')return send(res,200,await courseFor(db,user,access));
+    const pin=['progress','media'].includes(op)?await pinnedVersion(db,user.email):null;
+    if(op==='progress'&&pin)return send(res,200,await versionedProgress(db,user.email,pin,input));
+    if(op==='media'&&req.query.version!==undefined){
+      const media=await versionedMedia(db,user.email,pin,req.query,await getStore());
+      if(media.json)return send(res,200,media.json);
+      res.setHeader('Content-Type',media.type);res.setHeader('Content-Length',media.bytes.length);
+      return res.status(200).end(media.bytes);
     }
     if(op==='progress')return send(res,200,await progress(db,user.email,input));
     const file=req.query.file;
@@ -89,7 +150,9 @@ export async function handle(req,res,getDb=database){
     res.setHeader('Content-Length',bytes.length);return res.status(200).end(bytes);
   } catch(error) {
     if(!error.status)console.error('Orientation request failed',error.code||error.name);
-    return send(res,error.status||503,{error:error.status?error.message:'Orientation is temporarily unavailable. Please try again shortly.'});
+    // A stale write (409) also says what is there now, so the client can keep the draft.
+    return send(res,error.status||503,{error:error.status?error.message:'Orientation is temporarily unavailable. Please try again shortly.',
+      ...(error.status&&error.detail)});
   }
 }
 export default handle;

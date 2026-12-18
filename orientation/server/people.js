@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
-import {digest,normalize,requireValue} from './accounts.js';
-import {transaction} from './store.js';
+import {recheckOwner} from './access.js';
+import {transaction} from './transaction.js';
+import {digest,normalize,requireValue} from './values.js';
 
 const maxRows=500, maxBytes=256*1024;
 const stale='The import has changed. Preview the CSV again before importing.';
@@ -155,8 +156,7 @@ export async function people(db,actor,input,config){
   const protectedEmail=email=>email===normalize(actor.email)||hashes.has(digest(email));
   const rows=action==='invite'?null:parsePeopleCsv(input.csv);
   return transaction(db,async client=>{
-    const current=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active AND manager FOR SHARE',[actor.email]);
-    requireValue(current.rowCount===1,403,forbidden);
+    await recheckOwner(client,actor);
     if(action==='invite')return queue(client,input.emails,protectedEmail);
     const preview=await review(client,actor,input.csv,rows,protectedEmail,action==='import');
     if(action==='preview')return preview;

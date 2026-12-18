@@ -1,9 +1,9 @@
 /* Manager view only. Keep row content in the normal mobile reading order. */
 .rec {
   --rule:#d9dfdc;
-  --blue:#18394b;
-  --sub:#516673;
-  --tint:#f1f5f4;
+  --blue:var(--charcoal);
+  --sub:var(--muted);
+  --tint:var(--cream-deep);
   width:min(1160px,100%);
   padding:18px clamp(12px,3vw,32px) 48px;
   margin:auto;
@@ -18,7 +18,7 @@
 .rec button.text-button{padding:0}
 .rec button.primary{color:white}
 .rec :where(button,summary):hover:not(:disabled){border-color:#1e596e}
-.rec :where(button.primary):hover:not(:disabled){background:#8f1130}
+.rec :where(button.primary):hover:not(:disabled){background:var(--dark-red)}
 .rec :where(input:not([type=checkbox]),select){
   display:block;width:100%;min-width:0;min-height:46px;line-height:1.45;font-size:16px;
   border-radius:8px;border:1px solid #abbdbf;padding:10px;background:white;margin-top:5px
@@ -38,10 +38,10 @@
 .rec-result>p,.rec [role=alert]{padding:13px 16px;border-left:4px solid #17674e;background:#e7f6ec;margin:10px 0 18px}
 .rec [role=alert]{border-color:#ad2446;background:#fff1f3}
 .rec-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:20px}
-.rec-summary button{display:block;text-align:left;line-height:1.3;background:white;border:1px solid var(--rule);padding:15px;border-radius:12px;font-weight:500}
+.rec-summary button{display:block;text-align:left;line-height:1.3;background:white;border:1px solid var(--rule);padding:15px;border-radius:var(--card-radius);font-weight:500}
 .rec-summary strong{display:block;font:600 29px/1.2 Georgia,serif;letter-spacing:-.04em;margin-bottom:5px}
 .rec button[aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
-.rec-roster{border-radius:15px;background:white;border:1px solid var(--rule);margin-bottom:18px;--gap:clamp(12px,2vw,22px)}
+.rec-roster{border-radius:var(--card-radius);background:white;border:1px solid var(--rule);margin-bottom:18px;--gap:clamp(12px,2vw,22px)}
 .rec-toolbar{display:grid;gap:12px;padding:var(--gap);align-items:end}
 .rec-toolbar>*{min-width:0}
 .rec-toolbar label,.rec-form label{font-weight:600}
@@ -80,7 +80,7 @@
 .rec-modal{
   width:min(94vw,590px);max-width:none;
   max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;
-  padding:0 clamp(14px,3vw,25px) 22px;color:var(--blue);background:white;border:0;border-radius:16px;
+  padding:0 clamp(14px,3vw,25px) 22px;color:var(--blue);background:white;border:0;border-radius:var(--card-radius);
   box-shadow:0 20px 60px #17334735
 }
 .rec-modal::backdrop{background:#0d2534a8}

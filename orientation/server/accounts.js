@@ -1,11 +1,12 @@
-import {createHash,randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
+import {randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
 import {promisify} from 'node:util';
-import {transaction} from './store.js';
+import {accessFor,legacyAccess,recheckOwner} from './access.js';
+import {hasPeople} from './persons.js';
+import {transaction} from './transaction.js';
+import {digest,normalize,requireValue} from './values.js';
+export {digest,normalize,requireValue};
 const scrypt=promisify(derive);
-export const digest=value=>createHash('sha256').update(value).digest('hex');
 export const secret=()=>randomBytes(32).toString('base64url');
-export const normalize=value=>typeof value==='string'?value.trim().toLowerCase():'';
-export function requireValue(value,status,message){if(!value){const err=new Error(message);err.status=status;throw err}}
 const validEmail=e=>e.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 function passwordOK(value){return typeof value==='string' && [...value].length>=12 && Buffer.byteLength(value)<=512}
 async function hash(password,salt) {
@@ -18,11 +19,22 @@ export async function limit(db,key,max) {
       expires=CASE WHEN l.expires<now() THEN excluded.expires ELSE l.expires END RETURNING count`,[digest(key)]);
   requireValue(answer.rows[0].count<=max,429,'Too many attempts. Try again in ten minutes.');
 }
-export async function account(db,cookie) {
-  if(!/^[\w-]{43}$/.test(cookie||''))return null;
-  const {rows}=await db.query(`SELECT a.email,a.manager FROM orientation.sessions s JOIN orientation.accounts a USING(email)
+// Read the session, current login and live grants in one snapshot. Writes
+// still lock and recheck the actor inside their own transaction.
+export async function sessionAccess(db,cookie) {
+  if(!/^[\w-]{43}$/.test(cookie||''))return {};
+  const people=await hasPeople(db);
+  const {rows:[row]}=await db.query(`SELECT a.email,a.manager
+    ${people?',l.person_id,ARRAY(SELECT g.role FROM orientation.active_grants g WHERE g.person_id=l.person_id) AS roles':''}
+    FROM orientation.sessions s JOIN orientation.accounts a USING(email)
+    ${people?'JOIN orientation.logins l ON l.email=a.email AND l.valid_until IS NULL':''}
     WHERE s.token_hash=$1 AND s.expires>now() AND a.active`,[digest(cookie)]);
-  return rows[0]||null;
+  if(!row)return {};
+  const user={email:row.email,manager:row.manager};
+  return {user,access:people?{personId:row.person_id,...accessFor(row.roles)}:legacyAccess(row.manager)};
+}
+export async function account(db,cookie) {
+  return (await sessionAccess(db,cookie)).user??null;
 }
 async function session(db,email) {
   const token=secret();
@@ -62,14 +74,20 @@ export async function activate(db,input,config) {
     return session(client,email);
   });
 }
-export async function manage(db,input,config) {
+export async function manage(db,actor,input,config) {
   const email=normalize(input.email),action=input.action;
   requireValue(validEmail(email),400,'Enter a valid learner email.');
   requireValue(!config.managers.some(m=>m.addressHash===digest(email)),403,'Manager accounts cannot be changed here.');
   requireValue(['invite','resend','reset','revoke'].includes(action),400,'Choose an invitation action.');
   return transaction(db,async client=>{
+    const people=await recheckOwner(client,actor);
     const emailInvite=input.delivery==='email'&&action!=='revoke';
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
+    // An address released by a sign-in change still files its earlier holder's records.
+    if(people&&action!=='revoke'){
+      const released=await client.query('SELECT orientation.address_released($1) AS released',[email]);
+      requireValue(!released.rows[0].released,409,'This address moved to a new sign-in and cannot be given access again. Use a different address.');
+    }
     if(emailInvite&&action==='invite'){
       const pending=await client.query(`SELECT i.id FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
         WHERE i.email=$1 AND a.active AND a.password_hash IS NULL AND a.invite_expires>now()`,[email]);

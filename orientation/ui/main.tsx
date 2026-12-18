@@ -1,7 +1,17 @@
-import {useState,useEffect} from 'react';
+import {useState,useEffect,lazy,Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
-import Course from './course';
-import Records from './records';
+import {navigate,useRoute} from './router';
+const SignIn=lazy(()=>import('./sign-in'));
+const Course=lazy(()=>import('./course'));
+const VideoCourse=lazy(()=>import('./video-course'));
+const LearnerMessages=lazy(()=>import('./learner-messages'));
+const Staff=lazy(()=>import('./staff'));
+const Owner=lazy(()=>import('./owner'));
+const Admin=lazy(()=>import('./admin'));
+const Records=lazy(()=>import('./records'));
+const ImportCourse=lazy(()=>import('./import-course'));
+let loadLanding:(route:'start'|'course')=>Promise<any>;
+let first:{path:string;promise:Promise<any>}|undefined;
 const base='/orientation';
 const start=base+'/start';
 const endpoint=base+'/service/';
@@ -14,57 +24,62 @@ async function call(op:string,input?:object){
 function Header({signOut}:{signOut?:()=>void}){
   return <header><div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div>{signOut&&<button className="text-button" onClick={signOut}>Sign out</button>}</header>;
 }
-function SignIn({onSignedIn}:{onSignedIn:()=>Promise<void>}){
-  const [token]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite')||sessionStorage.getItem('orientation-setup')||'');
-  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState('');
-  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
-  useEffect(()=>{if(token){sessionStorage.setItem('orientation-setup',token);history.replaceState(null,'',base+'/activate')}},[token]);
-  async function submit(e:React.FormEvent){e.preventDefault();setMessage('');
-    if(token&&password!==confirm){setMessage('The passwords do not match.');return}
-    setBusy(true);
-    try{await call(token?'activate':'login',{email,password,token});sessionStorage.removeItem('orientation-setup');await onSignedIn()}
-    catch(error){setMessage((error as Error).message);setBusy(false)}
-  }
-  return <><Header/><main className="account"><p className="eyebrow">Team member orientation</p><h1>{token?'Create your password':'Sign in to orientation'}</h1>
-    <form className="fields" onSubmit={submit}><label>Email address<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
-    <label>{token?'New password':'Password'}<input type="password" minLength={token?12:1} autoComplete={token?'new-password':'current-password'} required value={password} onChange={e=>setPassword(e.target.value)}/></label>
-    {token&&<><small>Use at least 12 characters.</small><label>Confirm password<input type="password" autoComplete="new-password" required value={confirm} onChange={e=>setConfirm(e.target.value)}/></label></>}
-    <button className="primary" disabled={busy}>{busy?'Please wait…':token?'Set password and open orientation':'Sign in'}</button></form>
-    {message&&<p role="alert" className="notice">{message}</p>}
-    <footer>{token?<a href={start} onClick={()=>sessionStorage.removeItem('orientation-setup')}>Already have a password? Sign in</a>:'First time here or forgot your password? Ask your orientation manager for a personal setup link.'}</footer></main></>;
-}
-function ImportCourse(){
-  const [token,setToken]=useState(''),[files,setFiles]=useState<File[]>([]),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
-  async function upload(e:React.FormEvent){e.preventDefault();setBusy(true);try{
-    for(let i=0;i<files.length;i++){const file=files[i];setMessage('Importing '+(i+1)+' of '+files.length);
-      const bytes=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});
-      await call('import',{token,name:file.name,bytes});}
-    await call('import',{token,name:'finish',bytes:''});setToken('');setMessage('Course imported and ready.');
-  }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}}
-  return <><Header/><main className="account"><h1>Import orientation</h1><form className="fields" onSubmit={upload}><label>Release setup key<input required type="password" autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label><label>Course release files<input type="file" multiple required onChange={e=>setFiles(Array.from(e.target.files||[]))}/></label><button disabled={busy} className="primary">Import course</button></form><p role="status">{message}</p></main></>;
-}
-function App(){
- const [user,setUser]=useState<{email:string;manager:boolean}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
- const path=location.pathname.replace(/\/$/,'');
+function App({route}:{route:ReturnType<typeof useRoute>['route']}){
+ const [user,setUser]=useState<{email:string;manager:boolean;capabilities:string[]}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
  async function openSession(){
-   const {user:sessionUser}=await call('state');
-   if(sessionUser && location.pathname!==base+'/records'){
-     const material=await call('course');
-     setData(material);
-     history.replaceState(null,'',start);
+   const opening=first;
+   first=undefined;
+   const loadCourse=['start','activate','course'].includes(route);
+   const session=opening&&opening.path===location.pathname.replace(/\/$/,'')
+     ?await opening.promise:await (loadCourse?loadLanding(route==='course'?'course':'start'):call('state'));
+   if(session.error)throw session.error;
+   const sessionUser=session.user;
+   const staff=sessionUser?.capabilities?.some((c:string)=>c==='training.observe'||c==='training.lead');
+   if((sessionUser?.manager||staff)&&['start','activate'].includes(route)){
+     const path=base+(sessionUser.manager?'/owner':sessionUser.capabilities.includes('training.lead')?'/coverage':'/today');
+     // Carry this one response through the immediate replaceState only.
+     // The actual destination API still reauthorizes its own request.
+     first={path,promise:Promise.resolve(session)};
+     navigate(path,true);return;
+   }
+   if(sessionUser&&loadCourse){
+     if(route!=='course'&&location.pathname+location.search+location.hash!==start){
+       first={path:start,promise:Promise.resolve(session)};
+       navigate(start,true);return;
+     }
+     setData(session.course??await call('course'));
    }
    setUser(sessionUser);
  }
- useEffect(()=>{if(path===base+'/import')return;
-   const activation=path===base+'/activate'&&(location.hash||sessionStorage.getItem('orientation-setup'));
+ useEffect(()=>{if(route==='import')return;
+   const activation=route==='activate'&&(location.hash||sessionStorage.getItem('orientation-setup'));
    if(activation){setUser(null);return}
    openSession().catch(e=>setError(e.message));
  },[]);
- async function signOut(){try{await call('logout',{});sessionStorage.removeItem('orientation-setup');location.assign(start)}catch(e){setError((e as Error).message)}}
- if(path===base+'/import')return <ImportCourse/>;
+ async function signOut(){
+  window.dispatchEvent(new Event('orientation:clear-training'));
+  sessionStorage.removeItem('orientation-training-queue');
+  Object.keys(sessionStorage).filter(key=>key.startsWith('orientation-player-')).forEach(key=>sessionStorage.removeItem(key));
+  setData(null);setUser(undefined);sessionStorage.removeItem('orientation-setup');sessionStorage.removeItem('orientation-open-course');
+  try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(start)}
+  catch(e){setError((e as Error).message)}
+ }
+ if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
- if(user===null)return <SignIn onSignedIn={openSession}/>;
- if(user&&path===base+'/records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><p>Manager access required.</p><a href={start}>Return to orientation</a></main></>;
- return data?<Course {...data} email={user?.email} onLogout={signOut}/>:<main className="account"><p>Opening orientation…</p></main>;
+ if(user===null)return <><Header/><SignIn call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
+ if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner/>:<main className="account"><h1>Not found</h1></main>}</>;
+ if(user&&route==='admin')return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='grants.admin'||c==='templates.publish')?<Admin capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
+ if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
+ if(user&&(route==='messages'||route==='thread'&&!user.capabilities.some(c=>c==='training.observe'||c==='training.lead')))return <><Header signOut={signOut}/><LearnerMessages thread={route==='thread'}/></>;
+ if(user&&['dashboard','coverage','today','board','assignment','inbox','thread','channels','channel','handoffs'].includes(route))return <><Header signOut={signOut}/>{(route==='coverage'?user.capabilities.includes('training.lead'):user.capabilities.some(c=>c==='training.observe'||c==='training.lead'))?<Staff route={route} email={user.email} capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
+ const Player=data?.player??(data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson')||data?.paused?VideoCourse:Course);
+ return data?<><p className="messages-link"><a href={base+'/messages'}>Messages</a></p><Player {...data} email={user?.email} onLogout={signOut}/></>:<main className="account"><p>Opening orientation…</p></main>;
 }
-createRoot(document.getElementById('app')!).render(<App/>);
+function Router(){
+ const {key,route}=useRoute();
+ return <Suspense fallback={<main className="account"><p>Opening orientation…</p></main>}><App key={key} route={route}/></Suspense>;
+}
+export function mount(opening:typeof first,open:typeof loadLanding){
+ first=opening;loadLanding=open;
+ createRoot(document.getElementById('app')!).render(<Router/>);
+}
