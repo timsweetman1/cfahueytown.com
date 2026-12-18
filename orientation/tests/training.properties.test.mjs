@@ -19,10 +19,10 @@ function history(r,keys,size){
   const rows=[],corrected=new Set();
   for(let i=0;i<size;i++){
     const step=r.pick(keys);
-    const open=rows.filter(o=>o.step===step&&!corrected.has(o.id));
+    const open=rows.filter(o=>o.step===step&&o.level!==null&&!corrected.has(o.id));
     const corrects=open.length&&r.chance(0.3)?r.pick(open).id:null;
     if(corrects)corrected.add(corrects);
-    rows.push({id:r.uuid(),step,level:r.int(1,3),observedAt:new Date(base+r.int(0,5)*60_000).toISOString(),corrects});
+    rows.push({id:r.uuid(),step,level:corrects&&r.chance(0.3)?null:r.int(1,3),observedAt:new Date(base+r.int(0,5)*60_000).toISOString(),corrects});
   }
   return rows;
 }
@@ -48,7 +48,7 @@ test('a step\'s state depends only on which observations exist, never on the ord
     const corrected=new Set(rows.map(o=>o.corrects).filter(Boolean));
     for(const [step,latest] of latestByStep(rows)){
       assert.ok(!corrected.has(latest.id),at);
-      for(const o of rows.filter(o=>o.step===step&&!corrected.has(o.id))){
+      for(const o of rows.filter(o=>o.step===step&&o.level!==null&&!corrected.has(o.id))){
         assert.ok(o.observedAt<latest.observedAt||(o.observedAt===latest.observedAt&&o.level>=latest.level),at);
       }
     }

@@ -1,5 +1,8 @@
 import {test,expect} from '@playwright/test';
 import {login,cards,assignment,headers,shot} from './trainer-helpers';
+import {mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {homedir} from 'node:os';
 test('double tap, correction Undo, and offline replay retain exactly one row per command',async({page,context},info)=>{
  await login(page);const [card]=await cards(page);let a=await assignment(page,card.id);const step=a.sections[0].steps[0];
  // A prior level makes Undo an unambiguous restoration, with no invented evidence.
@@ -15,7 +18,8 @@ test('double tap, correction Undo, and offline replay retain exactly one row per
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  await expect.poll(async()=>(await assignment(page,card.id)).observations.length).toBe(before+2);
  a=await assignment(page,card.id);expect(a.observations.find((o:any)=>o.id===saved.id).corrected).toBe(true);
- expect(a.observations[0].corrects).toBe(saved.id);expect(a.observations[0].level).toBe(1);
+ expect(a.observations[0].corrects).toBe(saved.id);expect(a.observations[0].level).toBeNull();
+ expect(a.observations[0].retracted).toBe(true);
  await expect(page.locator('.dot.level-1').first()).toBeVisible();
  await page.waitForTimeout(650);await context.setOffline(true);
  await page.getByRole('button',{name:'2 With help',exact:true}).click();
@@ -31,6 +35,29 @@ test('double tap, correction Undo, and offline replay retain exactly one row per
  await page.getByRole('button',{name:'Sign out',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Sign in to orientation'})).toBeVisible();
  expect(await page.evaluate(()=>sessionStorage.getItem('orientation-training-queue'))).toBeNull();
+});
+
+test('Undo of a first tap returns a fresh step to not seen and keeps the audit history',async({page},info)=>{
+ await login(page);const [card]=await cards(page),a=await assignment(page,card.id);
+ const step=a.sections.flatMap((s:any)=>s.steps).find((s:any)=>s.level===null);
+ expect(step).toBeTruthy();
+ await page.goto('/orientation/assignment?id='+card.id);
+ await page.getByLabel('Practice step').selectOption(step.key);
+ await page.getByRole('button',{name:'3 On their own',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeVisible();
+ const saved=(await assignment(page,card.id)).observations.find((o:any)=>o.step===step.key);
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ const row=page.locator('.step-list li').filter({has:page.getByRole('button',{name:step.title})});
+ await expect(row.locator('.dot.level-0')).toHaveAttribute('aria-label',step.title+': Not yet seen');
+ await expect(page.locator('.observation').getByRole('status')).toHaveText('Saved');
+ const after=await assignment(page,card.id);
+ expect(after.observations.find((o:any)=>o.id===saved.id).corrected).toBe(true);
+ expect(after.observations.find((o:any)=>o.corrects===saved.id)).toMatchObject({level:null,levelName:null,retracted:true});
+ expect(after.sections.flatMap((s:any)=>s.steps).find((s:any)=>s.key===step.key)).toMatchObject({level:null,status:'awaiting'});
+ if(info.project.name==='390'){
+  const root=join(homedir(),'Work/od1/evidence/d7u');await mkdir(root,{recursive:true});
+  await page.screenshot({path:join(root,'undo-390.png'),fullPage:true});
+ }
 });
 
 test('a lost response survives reload, retries the same command, and the Undo toast expires',async({page})=>{
