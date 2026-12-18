@@ -44,7 +44,7 @@ npm run staging:start     # http://127.0.0.1:8787/
 `staging:up`, `staging:migrate` and `staging:seed` can be rerun at any time. A second
 seed writes nothing. After a machine restart, `staging:up` starts the stopped cluster.
 
-The landing page at `/` lists the staging roles. Choosing one signs you in as that synthetic
+After entering the reviewer passcode, the landing page at `/` lists the staging roles. Choosing one signs you in as that synthetic
 person and opens orientation. Signed out, every API call other than `state` answers 401.
 
 To expose staging beyond the machine, start it with `HOST=0.0.0.0` behind an authenticated
@@ -70,13 +70,14 @@ seed steps.
 ## Settings
 
 `staging:up` writes these to `staging.env` in the staging home (mode 600). Values are
-synthetic and generated on this machine. Never copy them anywhere else.
+synthetic and generated on this machine. Keep these settings private; share only the reviewer passcode as described below.
 
 | Name | What it is |
 |---|---|
 | `ORIENTATION_STAGING` | `1`. Turns on staging-only ops, together with the database marker. |
 | `ORIENTATION_DATABASE_URL` | The staging database's Unix-socket connection string. |
 | `ORIENTATION_STAGING_OBJECTS` | Directory for the local object store, outside the checkout. |
+| `ORIENTATION_STAGING_REVIEW_PASSCODE` | Shared reviewer gate; generated once and preserved on rerun. |
 | `ORIENTATION_STAGING_SIGNING_KEY` | HMAC key for 5-minute object links. |
 | `ORIENTATION_STAGING_WORKER_KEY` | Staging's synthetic mail worker key. |
 | `ORIENTATION_WORKER_FINGERPRINT` | SHA-256 of the worker key. Replaces the restaurant's built-in fingerprint. |
@@ -94,6 +95,18 @@ Optional, read by `staging:up` and `staging:start`:
 
 `ORIENTATION_WORKER_FINGERPRINT` is the one new name production could read. Unset, the
 restaurant's fingerprint applies exactly as before. A malformed value authorizes no worker.
+
+## Reviewer passcode
+
+`staging:up` generates the shared reviewer passcode in the mode-600 `staging.env`
+inside `ORIENTATION_STAGING_HOME` (default `~/.hueytown-staging`). Read it privately
+on the machine with `grep '^ORIENTATION_STAGING_REVIEW_PASSCODE=' "${ORIENTATION_STAGING_HOME:-$HOME/.hueytown-staging}/staging.env"`.
+Share it with reviewers out of band; never post it in PRs, issues or chat logs.
+To rotate it, delete that line and rerun `npm run staging:up`, then restart staging.
+Rotation invalidates existing review cookies. Unlock lasts 12 hours; ten failed
+attempts lock everyone out for the rest of the ten-minute window. An exposed server
+refuses to start without a passcode of at least 12 characters. The gate protects
+role selection, APIs and media before any data is served; production is unchanged.
 
 ## Local object store
 

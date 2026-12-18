@@ -4,6 +4,8 @@
 // object store, and a mail worker that delivers invitations to the sink.
 //
 //   npm run staging:start     (after staging:up, db:migrate and db:seed; see docs/staging.md)
+import {landingHeaders,reviewGate,requireReviewPasscode} from './review-gate.mjs';
+export {requireReviewPasscode} from './review-gate.mjs';
 import {createReadStream} from 'node:fs';
 import {readFile,stat} from 'node:fs/promises';
 import http from 'node:http';
@@ -58,6 +60,7 @@ h1{font:700 clamp(32px,6vw,46px)/1.1 Georgia,serif;margin:6px 0 14px}h2{font:700
 font:inherit;color:inherit;background:#fff;border:1px solid #e6e1d9;border-radius:12px;padding:14px 18px}
 .roles button:hover{border-color:#C01230}.roles small{color:#3D3935;font-size:14px}.roles span{font-size:15px}
 :focus-visible{outline:3px solid #2D2926;outline-offset:2px}.note{font-size:15px;color:#3D3935}a{color:#C01230}
+form{display:grid;gap:12px}input,form button{font:inherit;padding:12px;border:1px solid #e6e1d9;border-radius:8px}form button{background:#C01230;color:#fff;cursor:pointer}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 const stagingAssets={'/staging/landing.js':[landingScript,types['.js']],'/staging/landing.css':[landingStyle,types['.css']]};
 
@@ -123,8 +126,9 @@ function vercelResponse(res){
 }
 
 export function createStagingServer({getDb,publicDir=join(checkout,'public'),store=null,workerKey=null,publicOrigin=null,
-  mailIntervalMs=3000,log=(...args)=>console.error(...args)}){
+  reviewPasscode=null,mailIntervalMs=3000,log=(...args)=>console.error(...args)}){
   const root=normalize(publicDir);
+  const gate=reviewPasscode===null?null:reviewGate({reviewPasscode,publicOrigin,landingStyle,log});
   async function api(req,res,url,query){
     const body=['POST','PUT','PATCH'].includes(req.method)?await readBody(req):undefined;
     await handle({method:req.method,query,headers:handlerHeaders(req.headers,{encrypted:!!req.socket.encrypted,publicOrigin}),body,socket:req.socket},
@@ -133,14 +137,11 @@ export function createStagingServer({getDb,publicDir=join(checkout,'public'),sto
   async function route(req,res){
     const url=new URL(req.url,'http://staging.invalid');
     const pathname=url.pathname;
+    if(gate&&await gate(req,res,pathname))return;
     for(const [key,value] of headersFor(routes,pathname))res.setHeader(key,value);
     if(store&&await store.serve(req,res,url))return;
     if(pathname==='/'||pathname==='/index.html'||pathname==='/staging'||pathname==='/staging/'){
-      res.setHeader('Content-Type',types['.html']);
-      res.setHeader('Cache-Control','private, no-store');
-      res.setHeader('X-Robots-Tag','noindex, nofollow');
-      res.setHeader('Referrer-Policy','no-referrer');
-      res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors *");
+      landingHeaders(res);
       res.end(req.method==='HEAD'?undefined:landingPage(await roleLogins(await getDb()).catch(error=>{
         // Before db:seed there is no role list yet; anything else is a real failure.
         if(error.code==='42P01')return [];throw error;
@@ -213,6 +214,7 @@ async function serve(){
   const {blockOutbound}=await import('./network-guard.mjs');
   const {localObjectStore}=await import('../orientation/server/object-store.js');
   const {database}=await import('../orientation/server/store.js');
+  const reviewPasscode=requireReviewPasscode(process.env);
   const workerKey=requireStagingEnvironment();
   const publicOrigin=parsePublicOrigin(process.env.ORIENTATION_STAGING_PUBLIC_ORIGIN);
   const guard=blockOutbound();
@@ -222,7 +224,7 @@ async function serve(){
   const store=objects?localObjectStore({root:requireOutsideCheckout(objects,'ORIENTATION_STAGING_OBJECTS'),
     signingKey:process.env.ORIENTATION_STAGING_SIGNING_KEY}):null;
   const port=Number(process.env.PORT||8787),host=process.env.HOST||'127.0.0.1';
-  const {server}=createStagingServer({getDb:database,store,workerKey,publicOrigin});
+  const {server}=createStagingServer({getDb:database,store,workerKey,publicOrigin,reviewPasscode});
   server.listen(port,host,()=>console.log(`Staging is listening on http://${host==='0.0.0.0'?'localhost':host}:${port}/`));
   setInterval(()=>{if(guard.attempts.length)console.error(`Blocked ${guard.attempts.length} outbound connection attempt(s).`)},60000).unref();
 }
