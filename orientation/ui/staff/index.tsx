@@ -1,0 +1,19 @@
+import {useEffect,useState} from 'react';
+import {api,type Card} from './api';
+import {restore} from './queue';
+import Observe from './observe';
+import Board from './board';
+import {CardLink} from './cards';
+
+function Today(){
+ const [data,setData]=useState<any>(),[error,setError]=useState('');
+ useEffect(()=>{api('today').then(setData).catch(e=>setError(e.message))},[]);
+ return <><h1>Trainer Today</h1>{error&&<p role="alert">{error}</p>}{!data?<p>Opening today…</p>:<>
+ <p>{data.shift?.length?data.shift.map((s:any)=>s.label).join(', '):'No current shift scheduled'} · My trainees</p>
+ <ul className="today-list">{[...data.training,...data.leading].map((c:Card&{handoff?:string})=><li key={c.id}><CardLink card={c}/><p>Practicing: {c.steps.filter(s=>s.level!==3).map(s=>s.title).join(' · ')||'Ready for review'}</p>{c.handoff&&<p>{c.handoff}</p>}</li>)}</ul>
+ {!data.training.length&&!data.leading.length&&<p>No trainees assigned.</p>}</>}</>;
+}
+export default function Staff({route,email}:{route:string;email:string}){
+ useEffect(()=>restore(email),[email]);
+ return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav aria-label="Training"><a href="/orientation/today">Today</a><a href="/orientation/board">Station board</a><a href="/orientation/course">My orientation</a></nav><p className="eyebrow">Staff only</p>{route==='board'?<Board/>:route==='assignment'?<Observe/>:<Today/>}</main>;
+}

@@ -8,6 +8,7 @@
 // An observation is effective unless a later row corrects it. The latest is the
 // one seen last; at the same instant the lower level wins, so the order rows
 // were written in never changes a step's state. The SQL uses the same order.
+export const levelLabels={1:'Shown',2:'With help',3:'On their own'};
 export const levelNames={1:'shown',2:'with_help',3:'on_own'};
 export const latestOrder='observed_at DESC, level ASC, id DESC';
 

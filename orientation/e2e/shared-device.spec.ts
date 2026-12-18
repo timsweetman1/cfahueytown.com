@@ -14,6 +14,9 @@ test('C05 switch account clears learner screens through history, refresh and reo
  await expect(page.locator('body')).not.toContainText('maya@example.invalid');
  await activate(page,'riley@example.invalid');
  await page.goBack();
+ await expect(page.getByRole('heading',{name:'Trainer Today'})).toBeVisible();
+ await expect(page.locator('body')).not.toContainText('maya@example.invalid');
+ await page.getByRole('link',{name:'My orientation'}).click();
  await expect(page.locator('.learner-identity')).toHaveText('riley@example.invalid');
  await expect(page.locator('body')).not.toContainText('maya@example.invalid');
  await page.reload();

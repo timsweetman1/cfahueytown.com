@@ -22,7 +22,8 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   });
   expect(login.ok()).toBe(true);
   await page.goto('/orientation/start');
-  await expect(page).toHaveURL(/\/orientation\/start$/);
+  await expect(page).toHaveURL(/\/orientation\/today$/);
+  await page.getByRole('link',{name:'My orientation'}).click();
   const heading=page.locator('main h1');
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();
@@ -37,7 +38,7 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await expect(heading).toBeFocused();
   expect(scripts.some(url=>/\/records-/.test(url))).toBe(true);
   await page.goBack();
-  await expect(page).toHaveURL(/\/orientation\/start$/);
+  await expect(page).toHaveURL(/\/orientation\/course$/);
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();
   expect(await page.evaluate(()=>(window as any).__shellDocument)).toBe('same document');
@@ -45,6 +46,8 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await expect(heading).toHaveText('Learner records');
   await expect(heading).toBeFocused();
   await page.getByRole('link',{name:'Back to orientation'}).click();
+  await expect(heading).toHaveText('Trainer Today');
+  await page.getByRole('link',{name:'My orientation'}).click();
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();
   expect(await page.evaluate(()=>(window as any).__shellDocument)).toBe('same document');

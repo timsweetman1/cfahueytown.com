@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import Course from './course';
 import VideoCourse from './video-course';
 import {navigate,useRoute} from './router';
+const Staff=lazy(()=>import('./staff'));
 const Records=lazy(()=>import('./records'));
 const ImportCourse=lazy(()=>import('./import-course'));
 const base='/orientation';
@@ -37,13 +38,15 @@ function SignIn({onSignedIn}:{onSignedIn:()=>Promise<void>}){
     <footer>{token?<a href={start} onClick={()=>sessionStorage.removeItem('orientation-setup')}>Already have a password? Sign in</a>:'First time here or forgot your password? Ask your orientation manager for a personal setup link.'}</footer></main></>;
 }
 function App({route}:{route:ReturnType<typeof useRoute>['route']}){
- const [user,setUser]=useState<{email:string;manager:boolean}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
+ const [user,setUser]=useState<{email:string;manager:boolean;capabilities:string[]}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
  async function openSession(){
    const {user:sessionUser}=await call('state');
-   if(sessionUser && route!=='records'){
+   const staff=sessionUser?.capabilities?.some((c:string)=>c==='training.observe'||c==='training.lead');
+   if(staff&&['start','activate'].includes(route)){setUser(sessionUser);navigate(base+'/today',true);return}
+   if(sessionUser && !['records','today','board','assignment'].includes(route)){
      const material=await call('course');
      setData(material);
-     navigate(start,true);
+     if(route!=='course')navigate(start,true);
    }
    setUser(sessionUser);
  }
@@ -53,6 +56,8 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    openSession().catch(e=>setError(e.message));
  },[]);
  async function signOut(){
+  window.dispatchEvent(new Event('orientation:clear-training'));
+  sessionStorage.removeItem('orientation-training-queue');
   Object.keys(sessionStorage).filter(key=>key.startsWith('orientation-player-')).forEach(key=>sessionStorage.removeItem(key));
   setData(null);setUser(undefined);sessionStorage.removeItem('orientation-setup');sessionStorage.removeItem('orientation-open-course');
   try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(start)}
@@ -62,6 +67,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <SignIn onSignedIn={openSession}/>;
  if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
+ if(user&&['today','board','assignment'].includes(route))return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='training.observe'||c==='training.lead')?<Staff route={route} email={user.email}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
  const Player=data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson')||data?.paused?VideoCourse:Course;
  return data?<Player {...data} email={user?.email} onLogout={signOut}/>:<main className="account"><p>Opening orientation…</p></main>;
 }
@@ -72,5 +78,5 @@ function Router(){
 // Hide the outgoing DOM before any history snapshot; revalidate restored pages.
 window.addEventListener('pagehide',()=>{document.getElementById('app')!.replaceChildren()});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
-window.addEventListener('storage',event=>{if(event.key==='orientation-signout'){document.getElementById('app')!.replaceChildren();location.replace(start)}});
+window.addEventListener('storage',event=>{if(event.key==='orientation-signout'){sessionStorage.removeItem('orientation-training-queue');document.getElementById('app')!.replaceChildren();location.replace(start)}});
 createRoot(document.getElementById('app')!).render(<Router/>);

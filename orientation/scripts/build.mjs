@@ -8,6 +8,7 @@ for (const item of await readdir('.', {withFileTypes:true})) {
     await cp(item.name,'public/'+item.name,{recursive:true});
   }
 }
+await cp('orientation/ui/staff/staff.css','public/orientation-ui/staff.css');
 await cp('orientation/ui/index.html','public/orientation-ui/index.html');
 await writeFile('public/orientation-ui/course.css',(await Promise.all(
   ['globals','records','receipt'].map(name=>readFile('orientation/ui/'+name+'.css','utf8')))).join('\n'));
