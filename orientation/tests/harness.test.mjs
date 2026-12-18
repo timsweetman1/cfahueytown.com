@@ -332,7 +332,7 @@ test('reviewer gate blocks landing, assets, API and signed media before any data
   const app=await listen(t,{reviewPasscode,store,getDb:()=>assert.fail('Locked requests must not query the database')});
   for(const path of ['/','/index.html','/staging','/staging/']){
     const response=await app.request(path);
-    assert.equal(response.status,401);
+    assert.equal(response.status,200);
     const body=await response.text();
     assert.match(body,/type="password"/);
     assert.match(body,/action="\/staging\/unlock"/);
@@ -353,9 +353,9 @@ test('reviewer gate blocks landing, assets, API and signed media before any data
     assert.equal(response.status,401);assert.equal(await response.text(),'Reviewer passcode required.');
   }
   const navigation=await app.request('/orientation/start',{headers:{accept:'text/html'}});
-  assert.equal(navigation.status,401);assert.match(await navigation.text(),/Reviewer passcode/);
+  assert.equal(navigation.status,200);assert.match(await navigation.text(),/Reviewer passcode/);
   const head=await app.request('/',{method:'HEAD'});
-  assert.equal(head.status,401);assert.equal(await head.text(),'');
+  assert.equal(head.status,200);assert.equal(await head.text(),'');
   assert.equal((await app.request('/staging/landing.css')).status,200);
 });
 
@@ -364,7 +364,7 @@ test('reviewer unlock rejects wrong passcodes and unlocks role selection and sta
   const db=await marked(t,'pglite');await migrate(db);await seed(db);
   const app=await listen(t,{reviewPasscode,getDb:async()=>db});
   const wrong=await unlock(app,'wrong-synthetic');
-  assert.equal(wrong.status,401);assert.equal(wrong.headers.get('set-cookie'),null);
+  assert.equal(wrong.status,200);assert.equal(wrong.headers.get('set-cookie'),null);
   assert.match(await wrong.text(),/That passcode didn't work\./);
   const right=await unlock(app);
   assert.equal(right.status,200);assert.equal(right.headers.get('location'),null);assert.match(await right.clone().text(),/http-equiv="refresh" content="0;url=\/"/);
@@ -385,10 +385,10 @@ test('reviewer cookies reject forgery, tampering, expiration and a rotated passc
   const expiry=String(Math.floor(Date.now()/1000)-1);
   const expired='staging_review='+expiry+'.'+createHmac('sha256',reviewPasscode).update(expiry).digest('hex');
   for(const value of ['staging_review=forged',cookie.slice(0,-1)+(cookie.endsWith('0')?'1':'0'),expired]){
-    assert.equal((await app.request('/',{cookie:value})).status,401);
+    assert.doesNotMatch(await (await app.request('/',{cookie:value})).text(),/data-email/);
   }
   const rotated=await listen(t,{reviewPasscode:'other-test-1234',getDb:()=>assert.fail('Old cookie reached database')});
-  assert.equal((await rotated.request('/',{cookie})).status,401);
+  assert.doesNotMatch(await (await rotated.request('/',{cookie})).text(),/data-email/);
 });
 
 test('reviewer unlock refuses cross-origin forms, bounds the body and secures public cookies',async t=>{
@@ -444,7 +444,7 @@ test('reviewer unlock locks process-wide after ten failures and resets after ten
   t.mock.method(Date,'now',()=>now);
   const logs=[];
   const app=await listen(t,{reviewPasscode,log:(...args)=>logs.push(args),getDb:()=>assert.fail('No database needed')});
-  for(let i=0;i<10;i++)assert.equal((await unlock(app,'wrong-synthetic')).status,401);
+  for(let i=0;i<10;i++)assert.match(await (await unlock(app,'wrong-synthetic')).text(),/That passcode didn't work\./);
   const locked=await unlock(app);
   assert.equal(locked.status,429);assert.equal(locked.headers.get('set-cookie'),null);
   assert.deepEqual(logs,[['Staging unlock locked']]);

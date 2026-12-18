@@ -41,7 +41,8 @@ function unlockedPage(){
 <main><p class="eyebrow">Reviewer access</p><h1>Staging unlocked</h1><p><a href="/">Continue to staging</a></p></main></body></html>`;
 }
 function page(req,res,failed=false){
-  landingHeaders(res);res.statusCode=401;res.end(req.method==='HEAD'?undefined:unlockPage(failed));
+  // 200, not 401: the hosting proxy swaps error pages for its own when a browser asks for HTML.
+  landingHeaders(res);res.statusCode=200;res.end(req.method==='HEAD'?undefined:unlockPage(failed));
 }
 function plain(req,res,status,message){
   landingHeaders(res);res.setHeader('Content-Type','text/plain; charset=utf-8');
