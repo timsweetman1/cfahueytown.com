@@ -34,6 +34,12 @@ function unlockPage(failed=false){
 <label for="passcode">Reviewer passcode</label><input id="passcode" name="passcode" type="password" autocomplete="current-password" required>
 <button type="submit">Unlock staging</button></form>${failed?"<p role=\"alert\">That passcode didn't work.</p>":''}</main></body></html>`;
 }
+function unlockedPage(){
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=/">
+<title>Staging unlocked · Hueytown</title><link rel="stylesheet" href="/staging/landing.css"></head><body><header><span>Hueytown</span><em>Staging</em></header>
+<main><p class="eyebrow">Reviewer access</p><h1>Staging unlocked</h1><p><a href="/">Continue to staging</a></p></main></body></html>`;
+}
 function page(req,res,failed=false){
   landingHeaders(res);res.statusCode=401;res.end(req.method==='HEAD'?undefined:unlockPage(failed));
 }
@@ -89,7 +95,8 @@ export function reviewGate({reviewPasscode,publicOrigin,landingStyle,log}){
       const expiry=String(Math.floor(Date.now()/1000)+lifetime);
       landingHeaders(res);
       res.setHeader('Set-Cookie',`${cookieName}=${expiry}.${signature(expiry,reviewPasscode)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${lifetime}${publicOrigin?'; Secure':''}`);
-      res.statusCode=303;res.setHeader('Location','/');res.end();return true;
+      // 200, not a redirect: the hosting proxy follows redirects itself and drops their Set-Cookie.
+      res.statusCode=200;res.end(req.method==='HEAD'?undefined:unlockedPage());return true;
     }
     if(validCookie(req,reviewPasscode))return false;
     if(['GET','HEAD'].includes(req.method)&&pathname==='/staging/landing.css'){
