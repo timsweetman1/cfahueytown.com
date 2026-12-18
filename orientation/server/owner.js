@@ -15,6 +15,10 @@ export async function ownerRead(db,user,access,query){
   WHERE NOT EXISTS(SELECT 1 FROM orientation.training_assignments newer WHERE newer.person_id=a.person_id AND newer.station=a.station AND newer.cycle>a.cycle)`)).rows;
  const observations=(await db.query('SELECT assignment_id,step,level,id,corrects,observed_at AS "observedAt" FROM orientation.training_observations')).rows;
  const logins=(await db.query('SELECT email,person_id FROM orientation.logins WHERE valid_until IS NULL')).rows;
+ const staff=new Set((await db.query(`SELECT DISTINCT g.person_id FROM orientation.grants g
+  WHERE g.role IN ('trainer','shift_leader','admin','owner') AND g.valid_from<=now()
+  AND (g.valid_until IS NULL OR g.valid_until>now())
+  AND NOT EXISTS (SELECT 1 FROM orientation.grant_revocations r WHERE r.grant_id=g.id)`)).rows.map(g=>g.person_id));
  const pins=(await db.query(`SELECT DISTINCT ON (ca.person_id) ca.person_id,ca.version,ca.assigned_at,v.steps,
   (SELECT max(step+1) FILTER(WHERE passed) FROM orientation.activity a WHERE a.version=ca.version
    AND a.email IN(SELECT email FROM orientation.logins WHERE person_id=ca.person_id)) AS progress,
@@ -39,7 +43,7 @@ export async function ownerRead(db,user,access,query){
   if(levels.some(l=>l!==null&&l<3))row.statuses.push('repeat');
   if(states.length&&states.every(a=>a.approved))row.statuses.push('cleared');
   if(row.cycle>1&&row.progress<row.total)row.statuses.push('recert');
-  row.noAssignment=!mine.length;
+  row.noAssignment=!mine.length&&!staff.has(person);
  }
  const groups=Object.fromEntries(Object.keys(ownerLabels).map(k=>[k,rows.filter(r=>r.statuses.includes(k))]));
  requireValue(!query.filter||Object.hasOwn(groups,query.filter),400,'Choose a status.');

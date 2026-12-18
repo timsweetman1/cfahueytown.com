@@ -18,6 +18,11 @@ for(const engine of ['pglite','postgres'])test(`${engine}: owner counts share dr
  assert.ok(all.body.recovery.expired.some(r=>r.email==='expired@example.invalid'));
  assert.ok(all.body.recovery.failed.some(r=>r.job_id==='synthetic-failed-delivery'));
  assert.ok(all.body.recovery.unassigned.some(r=>r.email==='expired@example.invalid'));
+ for(const who of ['alex','jo','sam','riley','admin','owner']){
+  assert.equal(all.body.recovery.unassigned.some(r=>r.email===who+'@example.invalid'),false,`${who}: staff without a station is not a learner recovery item`);
+ }
+ assert.equal((await db.query(`SELECT count(*)::int AS n FROM orientation.training_assignments
+  WHERE person_id=(SELECT person_id FROM orientation.logins WHERE email='alex@example.invalid' AND valid_until IS NULL)`)).rows[0].n,0);
  assert.equal((await read(db,tokens.owner,'owner',{filter:'bogus'})).status,400);
  for(const [name,id] of Object.entries(assignments)){
   for(const step of steps[name])assert.equal((await observe(db,tokens.alex,id,step,3)).status,200);

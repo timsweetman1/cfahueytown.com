@@ -25,7 +25,7 @@ export default function Admin({capabilities}:{capabilities:string[]}){
  }
  return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav><a href="/orientation/coverage">Coverage</a><a href="/orientation/owner">Owner view</a></nav>
  <h1>Administration</h1>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
- <label>Change reason<input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+ <div className="fields"><label>Change reason<input maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label></div>
  <section><h2>Grants</h2>{mayGrant?<><form className="fields" onSubmit={e=>{e.preventDefault();write('grants',{action:'grant',email,role})}}>
  <label>Sign-in email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Role<select value={role} onChange={e=>setRole(e.target.value)}>{['trainer','shift_leader','admin'].map(r=><option key={r}>{r}</option>)}</select></label>
  <button disabled={busy||!reason.trim()}>Grant access</button></form><ul>{grants.map(g=><li key={g.id}>{g.email} · {g.role} · {g.scopeKind} {g.scopeKey} {g.role!=='owner'&&<button disabled={busy||!reason.trim()} onClick={()=>write('grants',{action:'revoke',grantId:g.id})}>Revoke</button>}</li>)}</ul></>:<p>Grant administration capability required.</p>}</section>
