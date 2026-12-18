@@ -318,3 +318,138 @@ test('the local object store signs links that expire after 5 minutes and serves 
   assert.deepEqual(byteRange(undefined,10),null);
   assert.equal(byteRange('bytes=-',10),'unsatisfiable');
 });
+
+// Reviewer gate requests use a browser form, never JSON or a URL containing the secret.
+const reviewPasscode='test-pass-1234';
+function unlock(app,passcode=reviewPasscode,options={}){
+  return fetch(app.base+'/staging/unlock',{method:'POST',redirect:'manual',
+    headers:{'content-type':'application/x-www-form-urlencoded',origin:app.base,...options.headers},
+    body:new URLSearchParams({passcode})});
+}
+test('reviewer gate blocks landing, assets, API and signed media before any data is served',async t=>{
+  const store=objectStore(t);
+  await store.put('synthetic/private.mp4',Buffer.from('synthetic private media'));
+  const app=await listen(t,{reviewPasscode,store,getDb:()=>assert.fail('Locked requests must not query the database')});
+  for(const path of ['/','/index.html','/staging','/staging/']){
+    const response=await app.request(path);
+    assert.equal(response.status,401);
+    const body=await response.text();
+    assert.match(body,/type="password"/);
+    assert.match(body,/action="\/staging\/unlock"/);
+    assert.doesNotMatch(body,/data-email|Sign in as|<script|\bon\w+=/);
+    for(const person of stagingPeople)assert(!body.includes(person.email));
+    assert.equal(response.headers.get('cache-control'),'private, no-store');
+    assert.equal(response.headers.get('x-robots-tag'),'noindex, nofollow');
+    assert.equal(response.headers.get('referrer-policy'),'no-referrer');
+    assert.match(response.headers.get('content-security-policy'),/default-src 'self'/);
+  }
+  for(const [path,options] of [['/staging/landing.js',{}],['/orientation/service/stagingLogin',{body:{email:'maya@example.invalid'}}],
+    ['/api/orientation?op=state',{}],[store.signedUrl('synthetic/private.mp4'),{}],['/logo-transparent.png',{}],['/orientation',{}]]){
+    const response=await app.request(path,options);
+    assert.equal(response.status,401);assert.equal(await response.text(),'Reviewer passcode required.');
+  }
+  for(const path of ['/api/orientation?op=state','/staging/landing.js',store.signedUrl('synthetic/private.mp4')]){
+    const response=await app.request(path,{headers:{accept:'text/html','sec-fetch-mode':'navigate'}});
+    assert.equal(response.status,401);assert.equal(await response.text(),'Reviewer passcode required.');
+  }
+  const navigation=await app.request('/orientation/start',{headers:{accept:'text/html'}});
+  assert.equal(navigation.status,401);assert.match(await navigation.text(),/Reviewer passcode/);
+  const head=await app.request('/',{method:'HEAD'});
+  assert.equal(head.status,401);assert.equal(await head.text(),'');
+  assert.equal((await app.request('/staging/landing.css')).status,200);
+});
+
+test('reviewer unlock rejects wrong passcodes and unlocks role selection and stagingLogin',async t=>{
+  stagingEnv(t);
+  const db=await marked(t,'pglite');await migrate(db);await seed(db);
+  const app=await listen(t,{reviewPasscode,getDb:async()=>db});
+  const wrong=await unlock(app,'wrong-synthetic');
+  assert.equal(wrong.status,401);assert.equal(wrong.headers.get('set-cookie'),null);
+  assert.match(await wrong.text(),/That passcode didn't work\./);
+  const right=await unlock(app);
+  assert.equal(right.status,303);assert.equal(right.headers.get('location'),'/');
+  const header=right.headers.get('set-cookie');
+  for(const flag of ['HttpOnly','Path=/','SameSite=Lax','Max-Age=43200'])assert(header.includes(flag));
+  assert(!header.includes('Secure'));assert(!header.includes(reviewPasscode));
+  const cookie=header.split(';')[0];
+  const page=await app.request('/',{cookie});
+  assert.equal(page.status,200);assert.match(await page.text(),/maya@example.invalid/);
+  const login=await app.request('/orientation/service/stagingLogin',{cookie,body:{email:'maya@example.invalid'}});
+  assert.equal(login.status,200);assert(login.headers.get('set-cookie'));
+});
+
+test('reviewer cookies reject forgery, tampering, expiration and a rotated passcode',async t=>{
+  const {createHmac}=await import('node:crypto');
+  const app=await listen(t,{reviewPasscode,getDb:()=>assert.fail('Invalid cookie reached database')});
+  const right=await unlock(app);const cookie=right.headers.get('set-cookie').split(';')[0];
+  const expiry=String(Math.floor(Date.now()/1000)-1);
+  const expired='staging_review='+expiry+'.'+createHmac('sha256',reviewPasscode).update(expiry).digest('hex');
+  for(const value of ['staging_review=forged',cookie.slice(0,-1)+(cookie.endsWith('0')?'1':'0'),expired]){
+    assert.equal((await app.request('/',{cookie:value})).status,401);
+  }
+  const rotated=await listen(t,{reviewPasscode:'other-test-1234',getDb:()=>assert.fail('Old cookie reached database')});
+  assert.equal((await rotated.request('/',{cookie})).status,401);
+});
+
+test('reviewer unlock refuses cross-origin forms, bounds the body and secures public cookies',async t=>{
+  const publicOrigin='https://review.example.invalid';
+  const app=await listen(t,{reviewPasscode,publicOrigin,getDb:()=>assert.fail('No database needed')});
+  const cross=await unlock(app,reviewPasscode,{headers:{origin:'https://other.example.invalid'}});
+  assert.equal(cross.status,403);assert.equal(cross.headers.get('set-cookie'),null);
+  const spoofed=await unlock(app,reviewPasscode,{headers:{origin:'https://other.example.invalid','x-forwarded-host':'other.example.invalid','x-forwarded-proto':'https'}});
+  assert.equal(spoofed.status,403);
+  assert.equal((await unlock(app,'x'.repeat(1025))).status,413);
+  const chunked=await new Promise((resolve,reject)=>{
+    const request=http.request(app.base+'/staging/unlock',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'}},response=>{
+      response.resume();response.on('end',()=>resolve(response.statusCode));
+    });
+    request.on('error',reject);request.write('passcode=');request.end('x'.repeat(1025));
+  });
+  assert.equal(chunked,413);
+  const right=await unlock(app,reviewPasscode,{headers:{origin:publicOrigin}});
+  assert.equal(right.status,303);assert.match(right.headers.get('set-cookie'),/; Secure/);
+});
+
+test('reviewer start check refuses exposed servers without a strong passcode',async()=>{
+  const {requireReviewPasscode}=await import('../../staging/server.mjs');
+  for(const env of [{ORIENTATION_STAGING_PUBLIC_ORIGIN:'https://review.example.invalid'},{HOST:'0.0.0.0'},{HOST:'::'},
+    {HOST:'0.0.0.0',ORIENTATION_STAGING_REVIEW_PASSCODE:'short'}]){
+    assert.throws(()=>requireReviewPasscode(env),{code:'ORIENTATION_ENVIRONMENT',message:/npm run staging:up/});
+  }
+  for(const HOST of ['127.0.0.1','127.2.3.4','localhost','::1'])assert.equal(requireReviewPasscode({HOST}),null);
+  assert.equal(requireReviewPasscode({}),null);
+  assert(requireReviewPasscode({HOST:'0.0.0.0',ORIENTATION_STAGING_REVIEW_PASSCODE:reviewPasscode})===reviewPasscode);
+});
+
+test('staging env writer generates and preserves a private reviewer passcode',async t=>{
+  const {ensureEnvFile}=await import('../../staging/up.mjs');
+  const {stat,chmod,readFile}=await import('node:fs/promises');
+  const root=mkdtempSync(join(tmpdir(),'review-env-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const file=join(root,'staging.env'),values={url:'postgresql://orientation@/synthetic?host=/tmp/synthetic',objects:join(root,'objects')};
+  const first=await ensureEnvFile(file,values);
+  // Boolean assertions ensure even a failure cannot print generated secrets.
+  const secret=first.ORIENTATION_STAGING_REVIEW_PASSCODE;
+  assert(typeof secret==='string'&&/^[a-z0-9]{4}(?:-[a-z0-9]{4}){2}$/.test(secret),'Generated passcode has the required format');
+  assert.equal((await stat(file)).mode&0o777,0o600);
+  assert((await readFile(file,'utf8')).includes('ORIENTATION_STAGING_REVIEW_PASSCODE='+secret),'Passcode is persisted');
+  await chmod(file,0o644);
+  const second=await ensureEnvFile(file,values);
+  assert(second.ORIENTATION_STAGING_REVIEW_PASSCODE===secret,'Rerun preserves the passcode');
+  assert.equal((await stat(file)).mode&0o777,0o600);
+});
+
+test('reviewer unlock locks process-wide after ten failures and resets after ten minutes',async t=>{
+  // Isolate this window from earlier wrong-passcode tests, without waiting in real time.
+  let now=Date.now()+11*60*1000;
+  t.mock.method(Date,'now',()=>now);
+  const logs=[];
+  const app=await listen(t,{reviewPasscode,log:(...args)=>logs.push(args),getDb:()=>assert.fail('No database needed')});
+  for(let i=0;i<10;i++)assert.equal((await unlock(app,'wrong-synthetic')).status,401);
+  const locked=await unlock(app);
+  assert.equal(locked.status,429);assert.equal(locked.headers.get('set-cookie'),null);
+  assert.deepEqual(logs,[['Staging unlock locked']]);
+  const other=await listen(t,{reviewPasscode,getDb:()=>assert.fail('No database needed')});
+  assert.equal((await unlock(other)).status,429);
+  now+=10*60*1000;
+  assert.equal((await unlock(app)).status,303);
+});

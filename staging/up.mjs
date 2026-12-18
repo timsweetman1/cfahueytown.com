@@ -80,17 +80,19 @@ async function ensureMarker(url,created){
   finally{await pool.end()}
 }
 
-async function ensureEnvFile(file,values){
+export async function ensureEnvFile(file,values){
   const existing=existsSync(file)?parseEnvFile(await readFile(file,'utf8')):{};
   const workerKey=existing.ORIENTATION_STAGING_WORKER_KEY||(randomUUID()+randomUUID());
   const env={
     ORIENTATION_STAGING:'1',
+    ORIENTATION_STAGING_REVIEW_PASSCODE:existing.ORIENTATION_STAGING_REVIEW_PASSCODE||randomBytes(6).toString('hex').match(/.{4}/g).join('-'),
     ORIENTATION_DATABASE_URL:values.url,
     ORIENTATION_STAGING_OBJECTS:values.objects,
     ORIENTATION_STAGING_SIGNING_KEY:existing.ORIENTATION_STAGING_SIGNING_KEY||randomBytes(32).toString('base64url'),
     ORIENTATION_STAGING_WORKER_KEY:workerKey,
     ORIENTATION_WORKER_FINGERPRINT:createHash('sha256').update(workerKey).digest('hex'),
   };
+  if(existsSync(file))await chmod(file,0o600);
   await writeFile(file,'# Staging only. Synthetic keys for a local database. Never copy these anywhere else.\n'+
     Object.entries(env).map(([key,value])=>`${key}=${value}`).join('\n')+'\n',{mode:0o600});
   await chmod(file,0o600);
