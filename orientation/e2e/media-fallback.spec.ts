@@ -10,14 +10,14 @@ test('broken MP4 preserves readable transcript and Continue',async({page},info)=
  await expect(page.getByRole('region',{name:'Transcript'})).toContainText('Synthetic transcript for the opening film');
  const dir=join(homedir(),'Work/od1/evidence/d6c');await mkdir(dir,{recursive:true});
  await page.screenshot({path:join(dir,`fallback-${info.project.name}.png`),fullPage:true});
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 1');
 });
 test('failed captions preserve transcript and progression',async({page})=>{
  await page.route('**/orientation/service/media?**kind=captions',r=>r.fulfill({status:503,body:'Synthetic failure'}));
  await activate(page);await expect(page.getByRole('status')).toContainText('Captions are unavailable');
  await expect(page.getByRole('region',{name:'Transcript'})).toContainText('Synthetic transcript for the opening film');
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 1');
 });
 test('rapid switching unloads prior clips and ignores late transcripts',async({page})=>{
@@ -31,11 +31,11 @@ test('rapid switching unloads prior clips and ignores late transcripts',async({p
  });
  await activate(page);await expect(page.locator('video')).toHaveJSProperty('paused',false);
  await page.evaluate(()=>{(window as any).oldVideos=[document.querySelector('video')]});
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.locator('video')).toHaveJSProperty('paused',false);
  await expect.poll(()=>requested).toBe(true);
  await page.evaluate(()=>{(window as any).oldVideos.push(document.querySelector('video'))});
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('region',{name:'Transcript'})).toContainText('Synthetic transcript for lesson 2');
  await expect(page.locator('video')).toHaveCount(1);await expect(page.locator('video')).toHaveJSProperty('paused',false);
  expect(await page.evaluate(()=>(window as any).oldVideos.every((v:HTMLVideoElement)=>v.paused&&!v.hasAttribute('src')&&v.readyState===0))).toBe(true);

@@ -1,12 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
 import {poster,type MediaStep} from './lesson-media';
 import {positionKey,pressDirection,slop,tapMs,type Swipe} from './reel-nav';
-export default function ReelPlayer({src,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe}:{src:string;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean}){
+export default function ReelPlayer({src,step,version,replay,onDone,onError,onCaptionsError,onTranscript,onCue,onSwipe,onEnded,onProgress}:{src:string;step:MediaStep;version:string;replay:number;onDone:()=>void;onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void}){
  const video=useRef<HTMLVideoElement>(null),alive=useRef(true),visible=useRef(true),hold=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>>(undefined),bumpTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
  const [muted,setMuted]=useState(()=>sessionStorage.getItem('orientation-player-sound')!=='on');
  const [chip,setChip]=useState(()=>!sessionStorage.getItem('orientation-player-hint'));
  const [held,setHeld]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
+ const [hint,setHint]=useState(()=>!localStorage.getItem('orientation-stories-hint'));
+ const dismiss=()=>setHint(false);
+ useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
  const key=positionKey(version,step.step);
  const chapters=step.chapters||[{start:0,title:step.title}];
  const callbacks=useRef({onDone,onError,onCaptionsError,onCue,onSwipe});callbacks.current={onDone,onError,onCaptionsError,onCue,onSwipe};
@@ -29,7 +32,8 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   if(hold.current){hold.current=false;setHeld(false);if(end)void play();return}
   if(!end||!d)return;
   if(!nav){sound();return}
-  const box=end.currentTarget.getBoundingClientRect();
+  const box=video.current!.getBoundingClientRect();
+  dismiss();
   const direction=pressDirection(end.clientX-d.x,end.clientY-d.y,end.timeStamp-d.t,d.far,end.clientX-box.left,box.width);
   if(direction&&!nav(direction)){setBump(true);clearTimeout(bumpTimer.current);bumpTimer.current=setTimeout(()=>setBump(false),350)}
  }
@@ -49,7 +53,7 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
  },[src]);
  // The current manifest has no checkpoint explanation cue mapping: replay the whole clip.
  useEffect(()=>{if(replay){const v=video.current;if(v){v.currentTime=0;void play()}}},[replay]);
- return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onKeyDown={e=>{
+ return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onClickCapture={()=>{if(onSwipe&&hint)dismiss()}} onKeyDown={e=>{
   if(e.target!==e.currentTarget)return;
   const v=video.current!;const index=Math.max(0,chapters.findLastIndex(c=>c.start<=v.currentTime));
   if(['m','M',' ','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();
@@ -57,16 +61,20 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
   if(e.key===' ')v.paused?void play():v.pause();
   if(e.key==='ArrowLeft')jump(index-1);if(e.key==='ArrowRight')jump(index+1);
  }}>
-  <video ref={video} src={src} poster={poster} playsInline muted={muted} autoPlay preload="metadata"
-   onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},tapMs)}}
+  <div className="reel-surface" onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);drag.current={x:e.clientX,y:e.clientY,t:e.timeStamp,far:0};hold.current=false;timer.current=setTimeout(()=>{hold.current=true;setHeld(true);video.current?.pause()},tapMs)}}
    onPointerMove={e=>{const d=drag.current;if(onSwipe&&d&&!hold.current){d.far=Math.max(d.far,Math.hypot(e.clientX-d.x,e.clientY-d.y));if(d.far>slop)clearTimeout(timer.current)}}}
    onPointerUp={e=>release(e)} onPointerCancel={()=>release()} onContextMenu={e=>e.preventDefault()}
-   onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
-   onTimeUpdate={()=>{setTime(video.current?.currentTime||0);save()}} onPause={save}
-   onEnded={onDone} onError={e=>{if(e.target===e.currentTarget&&alive.current)onError()}}>
+>
+  <video ref={video} src={src} poster={poster} playsInline muted={muted} autoPlay preload="metadata"
+   onLoadedMetadata={()=>{const v=video.current!;const saved=Number(sessionStorage.getItem(key));v.currentTime=replay?0:Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));if(v.textTracks[0])v.textTracks[0].mode=captions?'showing':'hidden'}}
+   onTimeUpdate={()=>{const v=video.current!;setTime(v.currentTime);onProgress(v.currentTime/v.duration);save()}} onPause={save}
+   onEnded={()=>{onProgress(1);onDone();onEnded()}} onError={e=>{if(e.target===e.currentTarget&&alive.current)onError()}}>
    <track kind="captions" src={'/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions'} srcLang="en" label="English" default/>
   </video>
-  <div className="segments">{chapters.map((c,i)=><button key={c.start} aria-label={'Chapter '+(i+1)+': '+c.title} onClick={()=>jump(i)}><span><i style={{width:Math.max(0,Math.min(100,(time-c.start)/((chapters[i+1]?.start||step.duration)-c.start)*100))+'%'}}/></span></button>)}</div>
+  {onSwipe&&[-1,1].map(d=><button key={d} className={'story-zone '+(d<0?'left':'right')} aria-label={d<0?'Previous clip':'Next clip'} onClick={e=>{if(e.detail===0){dismiss();onSwipe(d as Swipe)}}}/>)}
+  </div>
+  {!onSwipe&&<div className="segments">{chapters.map((c,i)=><button key={c.start} aria-label={'Chapter '+(i+1)+': '+c.title} onClick={()=>jump(i)}><span><i style={{width:Math.max(0,Math.min(100,(time-c.start)/((chapters[i+1]?.start||step.duration)-c.start)*100))+'%'}}/></span></button>)}</div>}
+  {onSwipe&&hint&&<span className="story-hint">Tap right for next · tap left to go back · hold to pause</span>}
   {chip&&!onSwipe&&<span className="sound-chip">Tap for sound</span>}
   {/* Full screen a tap navigates, so sound has its own labelled button; aria-pressed means sound is on. */}
   <div className="reel-rail"><button className="speaker" aria-label={muted?'Unmute':'Mute'} aria-pressed={!muted} onClick={sound}>{muted?'🔇':'🔊'}<span aria-hidden="true">{muted?'Unmute':'Mute'}</span></button>

@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 // The UI is TypeScript: bundle the pure module in memory so this runs on every supported Node.
 const {outputFiles:[out]}=await build({entryPoints:[fileURLToPath(new URL('../ui/reel-nav.ts',import.meta.url))],bundle:true,format:'esm',platform:'neutral',write:false});
-const {swipeDirection,previousClip,nextPosition,positionKey,pressKind,tapDirection,pressDirection}=await import('data:text/javascript;base64,'+Buffer.from(out.text).toString('base64'));
+const {segmentState,canAutoAdvance,swipeDirection,previousClip,nextPosition,positionKey,pressKind,tapDirection,pressDirection}=await import('data:text/javascript;base64,'+Buffer.from(out.text).toString('base64'));
 
 test('a swipe is a long or quick mostly vertical drag; taps, holds and sideways drags are not',()=>{
   assert.equal(swipeDirection(0,-120,300),1,'long drag up is next');
@@ -68,4 +68,16 @@ test('after a pass, the next position follows the server unless the learner is r
 
 test('the resume position key keeps its stored format',()=>{
   assert.equal(positionKey('synthetic-video-1',3),'orientation-player-position:synthetic-video-1:3');
+});
+
+test('story segments show completed, live current and upcoming steps',()=>{
+ assert.deepEqual(segmentState(0,1,.4),{state:'done',fill:1});
+ assert.deepEqual(segmentState(1,1,.4),{state:'current',fill:.4});
+ assert.deepEqual(segmentState(2,1,.4),{state:'upcoming',fill:0});
+ assert.equal(segmentState(1,1,2).fill,1);assert.equal(segmentState(1,1,-1).fill,0);
+});
+test('automatic playback progression stops at checkpoints and while saving or replaying',()=>{
+ for(const kind of ['film','lesson']){assert.equal(canAutoAdvance(kind,true),true);assert.equal(canAutoAdvance(kind,false),false)}
+ for(const kind of ['quiz','finish'])for(const ready of [true,false])assert.equal(canAutoAdvance(kind,ready),false);
+ assert.equal(nextPosition(steps,2,3),3,'clip ends at the unanswered checkpoint');
 });

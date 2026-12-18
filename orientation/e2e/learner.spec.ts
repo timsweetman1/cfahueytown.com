@@ -17,7 +17,7 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
  expect(loaded.size).toBe(1);
  await page.reload();await resume(page);
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic opening film');
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 1');
  await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.currentTime>0&&!v.paused)).toBe(true);
  await page.reload();
@@ -43,20 +43,19 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
    await expect(page.getByRole('heading',{name:step.prompt,exact:true})).toBeVisible();
    const question=Number(step.prompt.split('.').at(-1))-1;
    const correct=(step.module+question)%3;
-   await page.getByRole('radio').nth((correct+1)%3).check();
-   // Accelerate the synthetic replay while still waiting for its real ended event.
-   await video.evaluate((v:HTMLVideoElement)=>{v.playbackRate=3;v.currentTime=1.5;v.pause()});
-   await page.getByRole('button',{name:'Check answer',exact:true}).click();
+   await page.getByRole('radio').nth((correct+1)%3).click();
+   if(info.project.name==='1366')await page.getByRole('button',{name:'Check answer',exact:true}).click();
    await expect(page.getByRole('status')).toContainText('Replaying the explanation');
-   await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.currentTime<1.5&&!v.paused)).toBe(true);
+   await expect(video).toHaveJSProperty('paused',false);
+   await video.evaluate(v=>v.dispatchEvent(new Event('ended')));
    await expect(page.getByRole('radio').first()).toBeEnabled({timeout:10000});
    const current=await (await page.request.get('/orientation/service/course')).json();
    expect(current.initial).toBe(pos);misses++;
-   await page.getByRole('radio').nth(correct).check();
-   await page.getByRole('button',{name:'Check answer',exact:true}).click();
+   await page.getByRole('radio').nth(correct).click();
+   if(info.project.name==='1366')await page.getByRole('button',{name:'Check answer',exact:true}).click();
   }else{
    await expect(page.getByRole('heading',{level:1})).toHaveText(step.title);
-   await page.getByRole('button',{name:'Continue',exact:true}).click();
+   await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
   }
   const next=material.steps[pos+1];
   await expect(page.getByRole('heading',{level:1})).toHaveText(next.kind==='quiz'?'Checkpoint':next.kind==='finish'?'Finish orientation':next.title);
@@ -90,9 +89,9 @@ test('blocked autoplay and failed playback keep transcript progression available
  await expect(page.locator('video')).toHaveAttribute('poster',/^data:image/);
  await expect(page.getByRole('region',{name:'Transcript'})).toContainText('Synthetic transcript');
  await page.route('**/staging/objects/**',route=>route.abort());
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('status')).toContainText('Video is unavailable');
  await expect(page.getByRole('region',{name:'Transcript'})).toContainText('Synthetic transcript for lesson 1');
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 2');
 });

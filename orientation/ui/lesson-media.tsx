@@ -6,7 +6,7 @@ export type MediaStep={kind:'film'|'lesson';module:number;title:string;body?:str
 // Resume home backdrop: the poster without its play glyph, so the Resume button is the only control.
 export const preview='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#F5F1EB"/></svg>');
 export const poster='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#F5F1EB"/><circle cx="320" cy="180" r="48" fill="#C01230"/><path d="M308 155 L308 205 L346 180Z" fill="white"/></svg>');
-export default function LessonMedia({step,version,replay,reels,onReplayDone,onFallback,onCue,onSwipe}:{step:MediaStep;version:string;replay:number;reels:boolean;onReplayDone:()=>void;onFallback:()=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean}){
+export default function LessonMedia({step,version,replay,reels,onReplayDone,onFallback,onCue,onSwipe,onEnded,onProgress}:{step:MediaStep;version:string;replay:number;reels:boolean;onReplayDone:()=>void;onFallback:()=>void;onCue:(text:string)=>void;onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void}){
  const transcript=useRef<HTMLElement>(null),opener=useRef<HTMLElement|null>(null),done=useRef(onReplayDone),fallback=useRef(onFallback);done.current=onReplayDone;fallback.current=onFallback;
  const [src,setSrc]=useState(''),[text,setText]=useState(''),[failed,setFailed]=useState(false),[captionError,setCaptionError]=useState(false),[sheet,setSheet]=useState(false);
  const query='/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=';
@@ -31,7 +31,7 @@ export default function LessonMedia({step,version,replay,reels,onReplayDone,onFa
  function closeTranscript(){setSheet(false);opener.current?.focus({preventScroll:true})}
  return <div className="media-transcript"><div className="clip-frame">
   {src&&!failed&&<ReelPlayer src={src} step={step} version={version} replay={replay} onDone={()=>done.current()}
-   onError={()=>{setFailed(true);done.current()}} onCaptionsError={()=>setCaptionError(true)} onTranscript={openTranscript} onCue={onCue} onSwipe={onSwipe}/>}
+   onError={()=>{setFailed(true);done.current()}} onCaptionsError={()=>setCaptionError(true)} onTranscript={openTranscript} onCue={onCue} onSwipe={onSwipe} onEnded={onEnded} onProgress={onProgress}/>}
   {failed&&<><img className="error-poster" src={preview} alt="Video unavailable"/><p role="status">Video is unavailable. Read the transcript and continue.</p></>}
   {captionError&&<p role="status">Captions are unavailable. Read the transcript and continue.</p>}
  </div><section ref={transcript} tabIndex={-1} className={'transcript'+(sheet?' open':'')} aria-label="Transcript" onKeyDown={e=>{if(reels&&sheet&&e.key==='Escape')closeTranscript()}}>
