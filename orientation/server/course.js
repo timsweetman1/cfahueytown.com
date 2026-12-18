@@ -1,14 +1,12 @@
-import {currentCycle,evidence} from './cycles.js';
+import {currentCycle} from './cycles.js';
+import {recordStep,stepsReached} from './course-progress.js';
 import {readFileSync} from 'node:fs';
-import {hasPeople,ownedBy} from './persons.js';
 import {transaction} from './transaction.js';
 import {digest,requireValue} from './values.js';
 export const config=JSON.parse(readFileSync(new URL('./release.json',import.meta.url),'utf8'));
 export const version='2026-11-16.1';
 export const total=61;
-export const baseline=async(db,email,key=version)=>Number((await db.query(
-  `SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE ${ownedBy(await hasPeople(db),'email','$1')} AND version=$2 AND passed`,
-  [email,key])).rows[0].pos);
+export const baseline=(db,email,key=version)=>stepsReached(db,email,key);
 export async function released(db){return !!(await db.query('SELECT 1 FROM orientation.release WHERE version=$1',[version])).rows.length}
 export async function importFile(db,token,name,bytes){
   requireValue(typeof token==='string'&&digest(token)===config.importHash&&Date.now()<Date.parse(config.expires),403,'Import authorization expired.');
@@ -54,11 +52,11 @@ export async function course(db){
 export async function progress(db,email,input){
   const {bank,public:material}=await course(db), step=material.steps[input.step];
   requireValue(Number.isInteger(input.step)&&step&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(input.id),400,'Invalid course step.');
-  let passed=true,response='',explanation='';
+  let passed=true,response='',answer,explanation='';
   if(step.kind==='quiz'){
     const q=bank.modules[step.module].questions[step.question];
     requireValue(Number.isInteger(input.answer)&&input.answer>=0&&input.answer<q.choices.length,400,'Choose an answer.');
-    passed=input.answer===q.answer;response=String(input.answer);explanation=q.explanation;
+    answer=q.answer;passed=input.answer===answer;response=String(input.answer);explanation=q.explanation||'';
   }else if(step.kind==='finish'){
     requireValue(Array.isArray(input.agreed)&&input.agreed.length===material.ack.length&&input.agreed.every(a=>a===true),400,'Review each acknowledgment.');
     response=JSON.stringify(material.ack);
@@ -70,23 +68,6 @@ export async function progress(db,email,input){
     requireValue(locked.rowCount,401,'Sign in again to continue.');
     const {cycleKey}=await currentCycle(client,email,version);
     requireValue((input.cycleKey??version)===cycleKey,409,'Your assignment changed. Reopen orientation.');
-    const current=await baseline(client,email,cycleKey);
-    requireValue(input.step<=current,409,'Complete the previous step first.');
-    const previous=await client.query(`SELECT step,passed FROM orientation.activity
-      WHERE ${ownedBy(await hasPeople(client),'email','$1')} AND version=$2 AND request_id=$3`,[email,cycleKey,input.id]);
-    if(previous.rows.length){
-      requireValue(previous.rows[0].step===input.step,409,'Refresh the course and retry.');
-      return {next:current,passed:previous.rows[0].passed,explanation,
-        signoff:current===total?await evidence(client,email,cycleKey,total):null};
-    }
-    if(input.step<current)return {next:current,passed:true,explanation,
-      signoff:current===total?await evidence(client,email,cycleKey,total):null};
-    await client.query('INSERT INTO orientation.activity(email,version,request_id,step,passed,response) VALUES($1,$2,$3,$4,$5,$6)',[email,cycleKey,input.id,input.step,passed,response]);
-    if(step.kind==='finish'){
-      await client.query(`INSERT INTO orientation.completion_alerts(id,email,version,completed_at)
-        VALUES ($1,$2,$3,now()) ON CONFLICT (email,version) DO NOTHING`,[input.id,email,cycleKey]);
-    }
-    return {next:current+Number(passed),passed,explanation,
-      signoff:step.kind==='finish'?await evidence(client,email,cycleKey,total):null};
+    return recordStep(client,email,cycleKey,total,input,{passed,response,answer,explanation});
   });
 }

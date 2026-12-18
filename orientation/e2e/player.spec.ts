@@ -12,7 +12,7 @@ const next=(p:Page)=>p.getByRole('button',{name:'Next clip',exact:true});
 async function shot(p:Page,name:string){
  await expect(p.locator('.sound-flash')).toBeHidden();
  if(await p.locator('.transcript').count())await expect(p.locator('.transcript')).not.toBeInViewport();
- await mkdir(evidence,{recursive:true});await p.screenshot({path:`${evidence}/${name}.png`,animations:'disabled'});
+ await mkdir(evidence,{recursive:true});await p.screenshot({path:`${evidence}/${name}.png`,scale:name.startsWith('checkpoint-')?'css':'device',animations:'disabled'});
 }
 async function stage(p:Page){
  const size=p.viewportSize()!;await expect(p.locator('.reels')).toBeVisible();
@@ -87,20 +87,63 @@ async function stories(page:Page,capture=false){
  await page.getByRole('button',{name:'Previous clip',exact:true}).focus();await page.keyboard.press('Enter');await expect(title(page)).toHaveText('Synthetic lesson 1');await pause(page);expect(await reached(page)).toBe(2);
  await next(page).focus();await page.keyboard.press('Enter');await expect(title(page)).toHaveText('Synthetic lesson 2');
  for(let i=3;i<=6;i++){await end(page);await expect(title(page)).toHaveText(`Synthetic lesson ${i}`)}
- await end(page);await expect(title(page)).toHaveText('Checkpoint');await expect(v).toHaveCount(0);await stage(page);
- await expect(page.getByRole('heading',{name:'Synthetic question 1.1',exact:true})).toBeVisible();
- await next(page).click({position:{x:100,y:120}});await expect(page.locator('.checkpoint')).toHaveClass(/nudge/);expect(await reached(page)).toBe(7);
- if(capture)await shot(page,'tc-3-before');
- await page.getByRole('radio',{name:'Synthetic answer one'}).click();await expect(page.getByRole('status')).toHaveText('Correct');
- await expect(page.getByRole('heading',{name:'Synthetic question 1.2',exact:true})).toBeVisible();expect(await reached(page)).toBe(8);
- if(capture)await shot(page,'tc-3-after');
- // Wrong answer replays, remains gated, then allows another attempt.
- await page.getByRole('radio',{name:'Synthetic answer one'}).click();await expect(page.getByRole('status')).toContainText('Replaying');await end(page);
- await expect(page.getByRole('radio').first()).toBeEnabled();expect(await reached(page)).toBe(8);
- await page.getByRole('radio',{name:'Synthetic answer two'}).click();await expect(page.getByRole('heading',{name:'Synthetic question 1.3',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Close player',exact:true}).click();await expect(title(page)).toHaveText('Welcome back');
- await page.reload();await resume(page);await page.getByRole('button',{name:'Previous clip',exact:true}).click({position:{x:40,y:150}});
- await expect(title(page)).toHaveText('Synthetic lesson 6');await expect(page.locator('.story-hint')).toHaveCount(0);
+ await end(page);await expect(title(page)).toHaveText('Checkpoint');
+ const card=page.locator('.checkpoint-card'),question=(n:number)=>page.getByRole('heading',{name:`Synthetic question 1.${n}`,exact:true});
+ const size=page.viewportSize()!;
+ await expect(question(1)).toBeVisible();
+ expect(await card.boundingBox()).toEqual({x:0,y:0,...size});
+ await expect(page.locator('.reels,.story-zone,.story-bars,.media-transcript,video')).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/clip|back|next|continue/i})).toHaveCount(0);
+ await expect(page.locator('header')).toBeHidden();
+ const saves:number[]=[];
+ page.on('request',r=>{if(r.url().endsWith('/service/progress'))saves.push(r.postDataJSON().step)});
+ // Both old tap zones and both swipe directions must leave the card untouched.
+ for(const x of [8,size.width-8]){
+  await page.mouse.click(x,140);
+  await expect(question(1)).toBeVisible();
+ }
+ for(const up of [true,false]){
+  await touchSwipe(page,up);
+  await expect(question(1)).toBeVisible();
+ }
+ expect(saves).toEqual([]);expect(await reached(page)).toBe(7);
+ const close=page.getByRole('button',{name:'Close player',exact:true});
+ await close.click();await expect(title(page)).toHaveText('Welcome back');
+ await page.reload();await resume(page);await expect(question(1)).toBeVisible();
+ await expect(v).toHaveCount(0);
+ if(capture)await shot(page,'checkpoint-question');
+ const options=card.locator('.option');
+ await page.getByRole('radio',{name:'Synthetic answer one'}).click();
+ await expect(card.getByRole('status')).toHaveText('Correct');
+ await expect(options.first()).toHaveCSS('background-color','rgb(17, 116, 63)');
+ await expect(options.first()).toContainText('✓');await expect(options.first()).toContainText('Correct');
+ await expect(card.getByRole('radio').first()).toBeDisabled();
+ if(capture)await shot(page,'checkpoint-correct');
+ await expect(question(2)).toBeVisible();expect(await reached(page)).toBe(8);
+ await page.getByRole('radio',{name:'Synthetic answer one'}).click();
+ await expect(options.nth(0)).toContainText('✕');await expect(options.nth(0)).toContainText('Not quite');
+ await expect(options.nth(0)).toHaveCSS('color','rgb(163, 15, 40)');
+ await expect(options.nth(1)).toContainText('Correct answer');
+ await expect(options.nth(1)).toHaveCSS('background-color','rgb(17, 116, 63)');
+ await expect(card.getByRole('status')).toContainText('Synthetic explanation.');
+ await expect(card.getByRole('radio').first()).toBeChecked();
+ await expect(card.locator('input:enabled')).toHaveCount(0);
+ await expect(v).toHaveCount(0);expect(await reached(page)).toBe(9);
+ if(capture)await shot(page,'checkpoint-wrong');
+ await page.waitForTimeout(1200);
+ await expect(question(2)).toBeVisible();
+ await close.click();await resume(page);await expect(question(2)).toBeVisible();
+ await expect(options.nth(1)).toContainText('Correct answer');
+ await card.getByRole('button',{name:'Next',exact:true}).click();
+ await expect(question(3)).toBeVisible();expect(saves).toEqual([7,8]);
+ await close.click();await expect(title(page)).toHaveText('Welcome back');
+ await page.reload();await resume(page);await expect(question(3)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Previous clip',exact:true})).toHaveCount(0);
+ // The following real clip restores Stories, including its back gesture.
+ await page.getByRole('radio').nth(2).click();await expect(title(page)).toHaveText('Synthetic lesson 7');await pause(page);
+ await stage(page);await expect(page.locator('.story-hint')).toHaveCount(0);
+ await page.getByRole('button',{name:'Previous clip',exact:true}).click({position:{x:40,y:150}});
+ await expect(title(page)).toHaveText('Synthetic lesson 6');expect(await reached(page)).toBe(10);
 }
 test('390px Stories progression and checkpoint gating',async({page},info)=>{test.skip(info.project.name!=='390');await stories(page)});
 const {defaultBrowserType:_,...iphone}=devices['iPhone 13'];

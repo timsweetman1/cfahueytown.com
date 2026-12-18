@@ -32,15 +32,11 @@ body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.lear
 /* The page never scrolls under the stage, so vertical drags reach the player as swipes. */
 .reels .reel video{display:block;background:#000;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .reels video::cue{color:transparent;background:transparent}.reels .held-captions{display:none}
-.reels>:is(.step-head,.checkpoint,.controls,[role=alert]){position:relative;z-index:2}
+.reels>:is(.step-head,[role=alert]){position:relative;z-index:2}
 .reels .step-head{pointer-events:none;padding:0 72px 2px max(16px,env(safe-area-inset-left))}
 .reels .reel-captions{width:fit-content;margin:0 0 12px;padding:3px 8px;border-radius:4px;background:#000b;font-size:16px;line-height:1.35;white-space:pre-line}
 .reels .eyebrow{color:#fff;opacity:.9;margin:0 0 4px;text-shadow:0 1px 2px #000}
 .reels h1{margin:0;color:#fff;font:600 22px/1.2 system-ui,sans-serif;letter-spacing:0;text-shadow:0 1px 3px #000}
-.reels .checkpoint{margin:12px max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));padding:14px 16px;max-height:calc(100% - 220px);overflow:auto;overscroll-behavior:contain;background:#fff;color:var(--charcoal);border-radius:14px}
-.reels .checkpoint h2{font-size:20px;margin:0 0 8px}.reels .checkpoint fieldset{margin:6px 0 0}.reels .option{margin:6px 0;padding:10px 12px}
-.reels .controls{z-index:5;margin:0;padding:10px max(16px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 12px) max(16px,env(safe-area-inset-left));justify-content:flex-end}
-.reels .reel-back{background:#000a;color:#fff;border-color:#fff9}
 .reels [role=alert]{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:#fff;color:var(--charcoal)}
 .reels .reel-close{position:absolute;z-index:6;top:calc(env(safe-area-inset-top,0px) + 34px);right:calc(env(safe-area-inset-right,0px) + 10px);width:42px;height:42px;padding:0;background:#161616dd;color:#fff;border-color:#ffffff80}
 .reels .segments{top:env(safe-area-inset-top,0px);left:calc(env(safe-area-inset-left,0px) + 8px);right:calc(env(safe-area-inset-right,0px) + 8px)}
@@ -52,12 +48,33 @@ body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.lear
 /* Transcript bottom sheet: off-screen until the rail opens it; Continue stays on top of it. */
 .reels .transcript{position:absolute;z-index:4;left:0;right:0;bottom:0;max-height:72%;overflow:auto;overscroll-behavior:contain;margin:0;padding:18px max(20px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 80px) max(20px,env(safe-area-inset-left));background:#fff;color:var(--charcoal);border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0006;transform:translateY(calc(100% + 40px));transition:transform .25s ease}
 .reels .transcript.open{transform:none}.sheet-close{float:right;position:sticky;top:0;width:40px;height:40px;padding:0;margin-left:8px}
-.reels :focus-visible{outline-color:#fff}.reels .reel:focus-visible{outline-offset:-4px}.reels :is(.checkpoint,.transcript) :focus-visible{outline-color:var(--charcoal)}
-/* A refused swipe (unanswered checkpoint, or no earlier clip) nudges the picture instead of moving on. */
+.reels :focus-visible{outline-color:#fff}.reels .reel:focus-visible{outline-offset:-4px}.reels .transcript :focus-visible{outline-color:var(--charcoal)}
+/* A refused swipe nudges the clip. */
 .bump video{animation:reel-bump .35s ease}@keyframes reel-bump{30%{transform:translateY(-14px)}}
-/* On checkpoints the answer panel covers the lower picture, so the rail moves up and stays reachable. */
-.reels:has(.checkpoint) .reel-rail{top:calc(env(safe-area-inset-top,0px) + 86px);bottom:auto}
 /* Stories: one module row; controls stay above the full-height tap buttons. */
-.reel-surface{height:100%}.story-zone{position:absolute;inset:0;border:0;border-radius:0;background:transparent!important;color:transparent;padding:0;touch-action:none}.story-zone.left{right:66.6667%}.story-zone.right{left:33.3333%}.story-zone:focus-visible{outline:2px solid white;outline-offset:-4px}.story-top{position:absolute;z-index:3;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;pointer-events:none}.story-bars{display:flex;gap:3px}.story-bars>span{flex:1;min-width:0;height:3px;background:#ffffff60;border-radius:2px;overflow:hidden}.story-bars i{display:block;height:100%;background:white;transform-origin:left}.story-top p{font:13px/1.4 system-ui;margin:8px 0;text-shadow:0 1px 3px #000}.reels .step-head{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}.reels .step-head .eyebrow{display:none}.reels .reel-close,.reels .reel-rail .speaker{top:calc(env(safe-area-inset-top,0px) + 58px)}.reels:has(.checkpoint){background:linear-gradient(145deg,#282828,#080808)}.reels .checkpoint{margin-bottom:calc(env(safe-area-inset-bottom,0px) + 24px);max-height:calc(100% - 170px)}.reels:has(.checkpoint) .step-head{padding-bottom:0}.story-hint{position:absolute;top:40%;left:12%;right:12%;padding:18px;background:#000c;border-radius:12px;color:white;text-align:center;pointer-events:none}.tap-flash{position:absolute;z-index:3;top:45%;font-size:60px;pointer-events:none;animation:story-flash .35s ease both}.tap-flash.left{left:8%}.tap-flash.right{right:8%}.nudge{animation:story-nudge .35s ease}@keyframes story-flash{from{opacity:.35}to{opacity:0}}@keyframes story-nudge{50%{box-shadow:0 0 0 5px #ffffff80}}@media(prefers-reduced-motion:reduce){.tap-flash{display:none}.nudge{animation:none}}
-.story-top::before{content:'';position:absolute;z-index:-1;inset:-8px -12px -16px;background:linear-gradient(#0009,#0000)}.reels:has(.checkpoint){justify-content:center;padding-top:100px}.reels .checkpoint h2{font-family:system-ui,sans-serif}
+.reel-surface{height:100%}.story-zone{position:absolute;inset:0;border:0;border-radius:0;background:transparent!important;color:transparent;padding:0;touch-action:none}.story-zone.left{right:66.6667%}.story-zone.right{left:33.3333%}.story-zone:focus-visible{outline:2px solid white;outline-offset:-4px}.story-top{position:absolute;z-index:3;top:calc(env(safe-area-inset-top,0px) + 8px);left:12px;right:12px;pointer-events:none}.story-bars{display:flex;gap:3px}.story-bars>span{flex:1;min-width:0;height:3px;background:#ffffff60;border-radius:2px;overflow:hidden}.story-bars i{display:block;height:100%;background:white;transform-origin:left}.story-top p{font:13px/1.4 system-ui;margin:8px 0;text-shadow:0 1px 3px #000}.reels .step-head{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}.reels .step-head .eyebrow{display:none}.reels .reel-close,.reels .reel-rail .speaker{top:calc(env(safe-area-inset-top,0px) + 58px)}.story-hint{position:absolute;top:40%;left:12%;right:12%;padding:18px;background:#000c;border-radius:12px;color:white;text-align:center;pointer-events:none}.tap-flash{position:absolute;z-index:3;top:45%;font-size:60px;pointer-events:none;animation:story-flash .35s ease both}.tap-flash.left{left:8%}.tap-flash.right{right:8%}@keyframes story-flash{from{opacity:.35}to{opacity:0}}@media(prefers-reduced-motion:reduce){.tap-flash{display:none}}
+.story-top::before{content:'';position:absolute;z-index:-1;inset:-8px -12px -16px;background:linear-gradient(#0009,#0000)}
 .reels .blocked-poster{pointer-events:none}.reels .reel-rail{z-index:2}
+
+/* Checkpoints are ordinary, scrollable questions, separate from the video stage. */
+html:has(.checkpoint-card),body:has(.checkpoint-card){overflow:hidden;overscroll-behavior:none;background:white}
+body:has(.checkpoint-card) :is(header,.messages-link,.learner-identity){display:none}
+.learner:has(.checkpoint-card){margin:0;padding:0}
+.checkpoint-card{position:fixed;inset:0;z-index:5;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;border:0;border-radius:0;padding:calc(env(safe-area-inset-top,0px) + 24px) max(22px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 24px) max(22px,env(safe-area-inset-left))}
+.checkpoint-card>*{max-width:580px;margin-inline:auto}
+.checkpoint-top{display:flex;align-items:flex-start;gap:14px;justify-content:space-between;padding-bottom:22px;border-bottom:1px solid #e3e1dd}
+.checkpoint-top .eyebrow{margin-bottom:6px}.checkpoint-top h1{font-size:36px;margin:0}
+.checkpoint-top button{flex:none;width:44px;height:44px;padding:0}
+.checkpoint-card h2{font:650 23px/1.3 system-ui,sans-serif;letter-spacing:-.02em;margin:0 0 20px}
+.checkpoint-card .primary{width:100%;min-height:52px;margin-top:8px}
+.answers{min-width:0}.answers legend{padding:0;font-size:15px;color:var(--muted)}
+.answers .option{align-items:center;line-height:1.4;min-height:58px;margin:12px 0;overflow-wrap:anywhere}
+.answers input,.answer-mark{height:20px;width:20px;flex:none;margin:0}
+.answers:disabled .option{cursor:default}
+.answers .option.correct{background:#11743f;border-color:#0c6436;color:#fff}
+.answers .option.wrong{background:#ffebee;border-color:#c01230;color:#a30f28}
+.answers :is(.correct,.wrong) input{position:absolute;opacity:0;pointer-events:none}
+.answer-mark{display:grid;place-content:center;font:bold 20px/1 system-ui,sans-serif}
+.answers strong{display:block;margin-top:3px;font-size:14px}
+.answer-result .feedback{margin:0 0 16px;padding:14px 16px;background:var(--cream-deep);line-height:1.45}
+@media(max-height:480px){.checkpoint-card{padding-top:calc(env(safe-area-inset-top,0px) + 10px)}.checkpoint-top{align-items:center;padding-bottom:10px}.checkpoint-top h1{font-size:26px}.checkpoint-card .checkpoint{margin-top:14px}.checkpoint-card h2{margin-bottom:10px;font-size:20px}}

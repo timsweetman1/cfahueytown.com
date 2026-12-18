@@ -1,4 +1,5 @@
-import {evidence} from './cycles.js';
+import {evidence,hasVersions} from './cycles.js';
+import {recordStep,stepsReached} from './course-progress.js';
 import {requireDisposable} from './environment.js';
 import {manifestHash,publicCourse,sha256,validateManifest} from './manifest.js';
 import {hasPeople} from './persons.js';
@@ -10,8 +11,6 @@ import {reasonText,requireValue,validUuid} from './values.js';
 // original course or its recertification rounds.
 const versionLock=61723095;
 function versionError(message){const error=new Error(message);error.code='ORIENTATION_COURSE_VERSION';return error}
-
-const hasVersions=async db=>(await db.query("SELECT to_regclass('orientation.course_assignments') IS NOT NULL AS ready")).rows[0].ready;
 
 // Writes a version as a draft with its caption and transcript files. Writing the
 // same manifest and files again changes nothing. A different manifest under a
@@ -98,9 +97,6 @@ async function disposableDatabase(db){
   try{await requireDisposable(db);return true}catch(error){if(error.code==='ORIENTATION_ENVIRONMENT')return false;throw error}
 }
 
-const stepsReached=async(db,email,version)=>Number((await db.query(
-  `SELECT coalesce(max(step)+1,0) AS pos FROM orientation.activity WHERE email=ANY(orientation.person_emails($1)) AND version=$2 AND passed`,
-  [email,version])).rows[0].pos);
 export {stepsReached};
 
 // The course op's answer for a pinned learner. A disabled version keeps the pin
@@ -134,22 +130,6 @@ export async function versionedProgress(db,email,pin,input){
     requireValue(locked.rowCount,401,'Sign in again to continue.');
     const now=await pinnedVersion(client,email);
     requireValue(now?.version===pin.version&&(input.cycleKey??pin.version)===pin.version,409,'Your assignment changed. Reopen orientation.');
-    const current=await stepsReached(client,email,pin.version);
-    requireValue(input.step<=current,409,'Complete the previous step first.');
-    const previous=await client.query(`SELECT step,passed FROM orientation.activity
-      WHERE email=ANY(orientation.person_emails($1)) AND version=$2 AND request_id=$3`,[email,pin.version,input.id]);
-    const receipt=async at=>at===total?evidence(client,email,pin.version,total):null;
-    if(previous.rows.length){
-      requireValue(previous.rows[0].step===input.step,409,'Refresh the course and retry.');
-      return {next:current,passed:previous.rows[0].passed,explanation,signoff:await receipt(current)};
-    }
-    if(input.step<current)return {next:current,passed:true,explanation,signoff:await receipt(current)};
-    await client.query('INSERT INTO orientation.activity(email,version,request_id,step,passed,response) VALUES($1,$2,$3,$4,$5,$6)',
-      [email,pin.version,input.id,input.step,passed,response]);
-    if(step.kind==='finish'){
-      await client.query(`INSERT INTO orientation.completion_alerts(id,email,version,completed_at)
-        VALUES ($1,$2,$3,now()) ON CONFLICT (email,version) DO NOTHING`,[input.id,email,pin.version]);
-    }
-    return {next:current+Number(passed),passed,explanation,signoff:step.kind==='finish'?await evidence(client,email,pin.version,total):null};
+    return recordStep(client,email,pin.version,total,input,{passed,response,answer:step.kind==='quiz'?step.answer:undefined,explanation});
   });
 }
