@@ -6,10 +6,10 @@ export default function Inbox({learner=false}:{learner?:boolean}){
  async function refresh(){try{
  const [inbox,today]=await Promise.all([api('inbox'),api('today')]);
  const cards=learner?today.mine:[...today.training,...today.leading,...today.mine];
- const enriched=await Promise.all(inbox.threads.map(async(t:any)=>{
- const detail=await api('thread?assignmentId='+encodeURIComponent(t.assignmentId));
- return {...t,card:cards.find((c:any)=>c.id===t.assignmentId),at:detail.messages.at(-1)?.sentAt};}));
- const empty=cards.filter((c:any)=>!enriched.some(t=>t.assignmentId===c.id)).map((card:any)=>({assignmentId:card.id,card,unread:0}));
+ const byId=new Map(cards.map((c:any)=>[c.id,c]));
+ const enriched=inbox.threads.map((t:any)=>({...t,card:byId.get(t.assignmentId),at:t.sentAt}));
+ const existing=new Set(inbox.threads.map((t:any)=>t.assignmentId));
+ const empty=cards.filter((c:any)=>!existing.has(c.id)).map((card:any)=>({assignmentId:card.id,card,unread:0}));
  setRows([...enriched,...empty].sort((a,b)=>(b.at||'').localeCompare(a.at||'')||a.assignmentId.localeCompare(b.assignmentId)));
  }catch(e){setError((e as Error).message)}}
  usePoll(refresh);

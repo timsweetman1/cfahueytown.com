@@ -8,9 +8,9 @@
 import {comms,commsOps} from './comms.js';
 import {accessOf,requireCapability} from './access.js';
 import {command,updateAtRev} from './commands.js';
-import {ensureShift,nextShift,shiftsAt} from './shifts.js';
+import {ensureShift,shiftWindow} from './shifts.js';
 import {publishTemplates,templateStatus} from './templates.js';
-import {cardLanes,effective,levelNames,levelLabels,progress,visibleLanes} from './training-rules.js';
+import {cardLanes,effective,latestOrder,levelNames,levelLabels,progress,visibleLanes} from './training-rules.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
@@ -34,10 +34,34 @@ const cardFrom=`orientation.training_assignments a JOIN orientation.training_ver
 export const isStaff=access=>access.capabilities.has('training.observe')||access.capabilities.has('training.lead');
 function requireStaff(access){requireValue(isStaff(access),403,noAccess)}
 
-async function cards(client,personId,{staffOnly=false}={}){
-  const {rows}=await client.query(`SELECT * FROM (SELECT ${cardColumns} FROM ${cardFrom}) c WHERE c.view IS NOT NULL
-    ${staffOnly?"AND c.view<>'self'":''} ORDER BY c.stage NULLS LAST,c.position,c.assigned_at,c.id`,[personId]);
-  return rows;
+// List screens need the most recent effective level per step, not the
+// history, notes, observers, reminders and reopened approvals of every card.
+// Gate the rows before reading evidence, in the same statement snapshot.
+async function cards(client,personId,scope='all'){
+  const self=scope==='self';
+  const filters={all:'av.audience IS NOT NULL',staff:"av.audience IN ('staff','lead')",lead:"av.audience='lead'",self:'a.person_id=$1'};
+  const {rows}=await client.query(`WITH visible AS MATERIALIZED (
+    SELECT a.id,a.person_id,a.station,a.version_id,a.cycle,a.stage,a.position,a.rev,a.assigned_at,
+      ${self?"'self'":'av.audience'} AS view
+    FROM orientation.training_assignments a
+    ${self?'':'JOIN orientation.assignment_views($1) av ON av.assignment_id=a.id'}
+    WHERE ${filters[scope]}
+  ), latest AS (
+    SELECT DISTINCT ON (assignment_id,step) assignment_id,step,level,observed_at
+    FROM orientation.training_effective_observations WHERE assignment_id IN (SELECT id FROM visible)
+    ORDER BY assignment_id,step,${latestOrder}
+  )
+  SELECT a.*,v.version,v.body AS station_body,src.key AS station_key,acct.display_name AS person_name,
+    p.approved_at,obs.levels,obs.last_seen
+  FROM visible a JOIN orientation.training_versions v ON v.id=a.version_id
+    JOIN orientation.training_sources src ON src.import_id=a.station
+    LEFT JOIN orientation.logins l ON l.person_id=a.person_id AND l.valid_until IS NULL
+    LEFT JOIN orientation.accounts acct ON acct.email=l.email
+    LEFT JOIN orientation.training_approvals p ON p.assignment_id=a.id AND p.reopened_at IS NULL
+    LEFT JOIN (SELECT assignment_id,json_agg(json_build_object('step',step,'level',level)) AS levels,
+      max(observed_at) AS last_seen FROM latest GROUP BY assignment_id) obs ON obs.assignment_id=a.id
+  ORDER BY ${self?'':'a.stage NULLS LAST,a.position,'}a.assigned_at,a.id`,[personId]);
+  return rows.map(row=>summary(row,row.levels||[],row.approved_at,row.last_seen));
 }
 export async function assignmentFor(client,personId,id,lock){
   if(!validUuid(id))return null;
@@ -69,48 +93,47 @@ async function approvalsFor(client,ids){
 }
 
 // Pure: the summary every list shows. Counts come from levels, never from stored states.
-function summary(row,observations,approvals){
-  const own=observations.filter(o=>o.assignmentId===row.id);
-  const {counts,ready,steps}=progress(row.station_body.sections,own);
-  const active=approvals.find(a=>a.assignmentId===row.id&&!a.reopenedAt);
-  const last=effective(own).reduce((latest,o)=>!latest||o.observedAt>latest?o.observedAt:latest,null);
+function summary(row,observations,approvedAt,last){
   const body=row.station_body;
+  const {counts,ready,steps}=progress(body.sections,observations);
+  const titles=body.sections.flatMap(section=>section.steps.map(step=>step.title));
   return {id:row.id,view:row.view,person:{id:row.person_id,name:row.person_name},cycle:row.cycle,
     station:{id:row.station,key:row.station_key,title:body.title,version:row.version,lane:body.lane??null,...(body.duty?{duty:body.duty}:{})},
-    steps:steps.map(s=>({key:s.key,title:row.station_body.sections.flatMap(section=>section.steps).find(step=>step.key===s.key).title,level:s.latest?.level??null})),
-    stage:row.stage,position:Number(row.position),rev:row.rev,counts,ready,approved:active?{at:active.approvedAt}:null,lastObservedAt:last};
+    steps:steps.map((s,i)=>({key:s.key,title:titles[i],level:s.latest?.level??null})),
+    stage:row.stage,position:Number(row.position),rev:row.rev,counts,ready,approved:approvedAt?{at:approvedAt}:null,lastObservedAt:last};
 }
-async function summaries(client,rows){
-  const ids=rows.map(r=>r.id);
-  const [observations,approvals]=await Promise.all([observationsFor(client,ids),approvalsFor(client,ids)]);
-  return rows.map(row=>summary(row,observations,approvals));
-}
-
-// A trainee gets only their own training. Staff also get the shift and the
-// assignments they train or lead.
 async function today(db,access){
-  const rows=isStaff(access)?await cards(db,access.personId)
-    :(await db.query(`SELECT * FROM (SELECT ${cardColumns} FROM ${cardFrom} WHERE a.person_id=$1) c ORDER BY c.assigned_at,c.id`,[access.personId])).rows;
-  const all=await summaries(db,rows);
+  const staff=isStaff(access);
+  const [all,window]=await Promise.all([cards(db,access.personId,staff?'all':'self'),staff?shiftWindow(db):null]);
   const mine=all.filter(c=>c.view==='self').map(({view,rev,position,stage,...c})=>c);
-  if(!isStaff(access))return {mine};
-  return {mine,shift:await shiftsAt(db),next:await nextShift(db),
-    training:all.filter(c=>c.view==='staff'),leading:all.filter(c=>c.view==='lead')};
+  if(!staff)return {mine};
+  return {mine,...window,training:all.filter(c=>c.view==='staff'),leading:all.filter(c=>c.view==='lead')};
 }
 
+// Check eligible people once per distinct visible station. Assignment-specific
+// exclusions and current staffing still apply to each individual card.
 async function coverage(db,access){
   requireCapability(access,'training.lead');
-  const leading=(await cards(db,access.personId,{staffOnly:true})).filter(row=>row.view==='lead');
-  const assignments=await summaries(db,leading);
-  for(const item of assignments){
-    item.trainers=(await db.query(`SELECT DISTINCT l.person_id AS id,orientation.person_name(l.person_id) AS name,
-      EXISTS(SELECT 1 FROM orientation.training_current_staff s WHERE s.assignment_id=$2 AND s.person_id=l.person_id) AS assigned
-      FROM orientation.logins l JOIN orientation.accounts a ON a.email=l.email
-      WHERE l.valid_until IS NULL AND a.active AND l.person_id<>$3
-      AND orientation.training_covers(l.person_id,'{trainer,shift_leader,owner}'::text[],$1,false)
-      ORDER BY name,id`,[item.station.id,item.id,item.person.id])).rows;
+  const [assignments,window]=await Promise.all([cards(db,access.personId,'lead'),shiftWindow(db)]);
+  if(assignments.length){
+    const {rows}=await db.query(`WITH visible AS MATERIALIZED (
+        SELECT id,person_id,station FROM orientation.training_assignments WHERE id=ANY($1::uuid[])
+      ), candidates AS MATERIALIZED (
+        SELECT DISTINCT l.person_id AS id,a.display_name AS name FROM orientation.active_grants g
+        JOIN orientation.logins l USING(person_id) JOIN orientation.accounts a ON a.email=l.email
+        WHERE l.valid_until IS NULL AND a.active AND g.role=ANY($2::text[])
+      ), eligible AS MATERIALIZED (
+        SELECT s.station,c.* FROM candidates c CROSS JOIN LATERAL orientation.covered_stations(c.id,$2::text[]) s
+        WHERE s.station IN (SELECT station FROM visible)
+      )
+      SELECT v.id AS assignment,e.id,e.name,EXISTS(SELECT 1 FROM orientation.training_current_staff cs
+        WHERE cs.assignment_id=v.id AND cs.person_id=e.id) AS assigned
+      FROM visible v JOIN eligible e USING(station) WHERE e.id<>v.person_id ORDER BY e.name,e.id`,
+      [assignments.map(a=>a.id),staffRoles]);
+    const trainers=new Map(assignments.map(a=>[a.id,a.trainers=[]]));
+    for(const {assignment,...trainer} of rows)trainers.get(assignment).push(trainer);
   }
-  return {shift:await shiftsAt(db),next:await nextShift(db),assignments};
+  return {...window,assignments};
 }
 
 async function lanes(db){
@@ -122,14 +145,16 @@ async function lanes(db){
 }
 async function board(db,access){
   requireStaff(access);
-  return {lanes:await lanes(db),cards:await summaries(db,await cards(db,access.personId,{staffOnly:true}))};
+  const [list,items]=await Promise.all([lanes(db),cards(db,access.personId,'staff')]);
+  return {lanes:list,cards:items};
 }
 
 async function assignment(db,access,query){
   const row=await assignmentFor(db,access.personId,query.id);
   requireValue(row?.view,404,notFound);
   const [observations,approvals]=await Promise.all([observationsFor(db,[row.id]),approvalsFor(db,[row.id])]);
-  const base=summary(row,observations,approvals);
+  const last=effective(observations).reduce((latest,o)=>!latest||o.observedAt>latest?o.observedAt:latest,null);
+  const base=summary(row,observations,approvals.find(a=>!a.reopenedAt)?.approvedAt,last);
   const {steps}=progress(row.station_body.sections,observations);
   const state=new Map(steps.map(s=>[s.key,s]));
   const self=row.view==='self';

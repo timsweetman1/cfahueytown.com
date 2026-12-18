@@ -2,9 +2,8 @@ import {ownerRead} from '../orientation/server/owner.js';
 import {adminRead} from '../orientation/server/admin.js';
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
 import {database} from '../orientation/server/store.js';
-import {account,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
-import {accessOf,legacyAccess,requireCapability} from '../orientation/server/access.js';
-import {hasPeople} from '../orientation/server/persons.js';
+import {sessionAccess,activate,digest,limit,login,manage,normalize,requireValue} from '../orientation/server/accounts.js';
+import {requireCapability} from '../orientation/server/access.js';
 import {grants} from '../orientation/server/grants.js';
 import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
@@ -19,11 +18,6 @@ const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
 const managerOnly='Manager sign-in required.';
-// Until `npm run db:migrate` adds grants, access comes from the manager flag as before.
-async function accessFor(db,user){
-  if(!user)return null;
-  return await hasPeople(db)?accessOf(db,user.email):legacyAccess(user.manager);
-}
 // `getStore` returns the private media store, or null where none is configured.
 export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Cache-Control','private, no-store');
@@ -74,8 +68,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       res.setHeader('Set-Cookie',cookie());
       return send(res,200,{ok:true});
     }
-    const user=await account(db,token);
-    const access=await accessFor(db,user);
+    const {user,access=null}=await sessionAccess(db,token);
     // A learner's state names no staff route and carries no staff counts.
     if(op==='state')return send(res,200,{user:access&&{email:user.email,manager:access.capabilities.has('roster.read'),
       capabilities:[...access.capabilities].sort(),home:access.home}});

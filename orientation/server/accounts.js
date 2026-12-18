@@ -1,6 +1,7 @@
 import {randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
 import {promisify} from 'node:util';
-import {recheckOwner} from './access.js';
+import {accessFor,legacyAccess,recheckOwner} from './access.js';
+import {hasPeople} from './persons.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
 export {digest,normalize,requireValue};
@@ -18,11 +19,22 @@ export async function limit(db,key,max) {
       expires=CASE WHEN l.expires<now() THEN excluded.expires ELSE l.expires END RETURNING count`,[digest(key)]);
   requireValue(answer.rows[0].count<=max,429,'Too many attempts. Try again in ten minutes.');
 }
-export async function account(db,cookie) {
-  if(!/^[\w-]{43}$/.test(cookie||''))return null;
-  const {rows}=await db.query(`SELECT a.email,a.manager FROM orientation.sessions s JOIN orientation.accounts a USING(email)
+// Read the session, current login and live grants in one snapshot. Writes
+// still lock and recheck the actor inside their own transaction.
+export async function sessionAccess(db,cookie) {
+  if(!/^[\w-]{43}$/.test(cookie||''))return {};
+  const people=await hasPeople(db);
+  const {rows:[row]}=await db.query(`SELECT a.email,a.manager
+    ${people?',l.person_id,ARRAY(SELECT g.role FROM orientation.active_grants g WHERE g.person_id=l.person_id) AS roles':''}
+    FROM orientation.sessions s JOIN orientation.accounts a USING(email)
+    ${people?'JOIN orientation.logins l ON l.email=a.email AND l.valid_until IS NULL':''}
     WHERE s.token_hash=$1 AND s.expires>now() AND a.active`,[digest(cookie)]);
-  return rows[0]||null;
+  if(!row)return {};
+  const user={email:row.email,manager:row.manager};
+  return {user,access:people?{personId:row.person_id,...accessFor(row.roles)}:legacyAccess(row.manager)};
+}
+export async function account(db,cookie) {
+  return (await sessionAccess(db,cookie)).user??null;
 }
 async function session(db,email) {
   const token=secret();

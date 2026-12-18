@@ -40,9 +40,15 @@ const grantsInForce=`SELECT g.role FROM orientation.grants g WHERE g.person_id=$
 // a revocation that committed first is seen: the roles are read in a new statement
 // after the lock is granted.
 export async function accessOf(db,email,{lock=false}={}){
-  const person=(await db.query(signedInPerson+(lock?' FOR SHARE OF a':''),[email])).rows[0];
+  if(!lock){
+    const {rows:[person]}=await db.query(`SELECT p.person_id,
+      ARRAY(SELECT g.role FROM orientation.active_grants g WHERE g.person_id=p.person_id) AS roles
+      FROM (${signedInPerson}) p`,[email]);
+    return person?{personId:person.person_id,...accessFor(person.roles)}:null;
+  }
+  const person=(await db.query(signedInPerson+' FOR SHARE OF a',[email])).rows[0];
   if(!person)return null;
-  if(lock)await db.query('SELECT 1 FROM orientation.grants WHERE person_id=$1 FOR SHARE',[person.person_id]);
+  await db.query('SELECT 1 FROM orientation.grants WHERE person_id=$1 FOR SHARE',[person.person_id]);
   const {rows}=await db.query(grantsInForce,[person.person_id]);
   return {personId:person.person_id,...accessFor(rows.map(row=>row.role))};
 }

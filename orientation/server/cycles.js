@@ -90,16 +90,29 @@ export async function recertify(db,actor,input,{version,total,config}){
 // An address released by a login change is not listed: its person is listed
 // under the address they sign in with now, with all of their records.
 export async function roster(db,version,total){
-  const people=await hasPeople(db),owned=column=>ownedBy(people,column,'a.email');
+  const people=await hasPeople(db);
+  // Resolve historical addresses once for the entire roster. Keep the
+  // unmigrated query independent of the people schema.
+  const accounts=people?`(SELECT a.email,a.display_name,a.active,a.manager,a.password_hash,a.invite_hash,
+      a.invite_expires,a.created_at,coalesce(p.created_at,a.created_at) AS since,
+      coalesce(h.aliases,ARRAY[a.email]) AS aliases
+    FROM orientation.accounts a
+      LEFT JOIN orientation.logins l ON l.email=a.email AND l.valid_until IS NULL
+      LEFT JOIN orientation.people p ON p.person_id=l.person_id
+      LEFT JOIN (SELECT person_id,array_agg(email) AS aliases FROM orientation.logins GROUP BY person_id) h
+        ON h.person_id=l.person_id
+    WHERE l.person_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM orientation.logins old WHERE old.email=a.email))`
+    :'orientation.accounts';
+  const owned=column=>people?`${column}=ANY(a.aliases)`:`${column}=a.email`;
   return (await db.query(`SELECT a.email,coalesce(a.display_name,'') AS name,a.active,a.manager,
     a.password_hash IS NOT NULL AS enrolled,coalesce(r.cycle,1) AS cycle,
-    coalesce(r.activity_key,$1) AS "cycleKey",coalesce(r.assigned_at,${personSince(people,'a.email','a.created_at')}) AS assigned_at,
+    coalesce(r.activity_key,$1) AS "cycleKey",coalesce(r.assigned_at,${people?'a.since':'a.created_at'}) AS assigned_at,
     a.active AND NOT a.manager AND a.password_hash IS NULL AND a.invite_hash IS NULL AND
       a.invite_expires IS NULL AND i.email IS NULL AS staged,
     coalesce(p.progress,0) AS progress,p.retries,p.updated,p.completed_at,
     i.sent_at AS email_sent,i.requested_at AS email_requested,a.invite_expires,
     prior.completed_at AS previous_completed_at
-    FROM orientation.accounts a LEFT JOIN orientation.invitation_emails i ON i.email=a.email
+    FROM ${accounts} a LEFT JOIN orientation.invitation_emails i ON i.email=a.email
     LEFT JOIN LATERAL (SELECT activity_key,cycle,assigned_at FROM orientation.recertifications
        WHERE ${owned('email')} AND course_version=$1 ORDER BY cycle DESC LIMIT 1) r ON true
     LEFT JOIN LATERAL (SELECT max(step+1) FILTER(WHERE passed) AS progress,count(*) FILTER(WHERE NOT passed) AS retries,
@@ -109,5 +122,5 @@ export async function roster(db,version,total){
        WHERE r.cycle IS NOT NULL AND ${owned('t.email')} AND t.step=$2 AND t.passed AND
        t.version=coalesce((SELECT activity_key FROM orientation.recertifications
          WHERE ${owned('email')} AND course_version=$1 AND cycle=r.cycle-1),$1)) prior ON true
-    ${people?'WHERE NOT orientation.address_released(a.email) ':''}ORDER BY a.created_at DESC,a.email`,[version,total-1])).rows;
+    ORDER BY a.created_at DESC,a.email`,[version,total-1])).rows;
 }

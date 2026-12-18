@@ -14,27 +14,31 @@ export default function Dashboard({capabilities}:{capabilities:string[]}){
  const [board,setBoard]=useState<BoardData>(),[selected,setSelected]=useState(''),[query,setQuery]=useState('');
  const [channel,setChannel]=useState(''),[messages,setMessages]=useState<MessageHit[]>([]),[error,setError]=useState('');
  const search=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
+ const searching=!!query.trim();
  useEffect(()=>{
   let active=true;
   async function load(){
    try{
-    const [data,inbox]=await Promise.all([api('channels'),api('inbox')]);
+    const data=await api('channels');
     if(active)setChannel(current=>data.channels.some((c:any)=>c.id===current)?current:data.channels[0]?.id||'');
-    const results=await Promise.all([...data.channels.map(async(c:any)=>{
-     const detail=await api('channel?channelId='+encodeURIComponent(c.id));
-     return detail.messages.map((m:any)=>({id:m.id,body:m.body,href:'/orientation/channel?id='+c.id}));
-    }),...inbox.threads.map(async(t:any)=>{
-     const detail=await api('thread?assignmentId='+encodeURIComponent(t.assignmentId));
-     return detail.messages.map((m:any)=>({id:m.id,body:m.body,href:'/orientation/thread?id='+t.assignmentId}));
-    })]);
-    if(active){setMessages(results.flat());setError('')}
+    const results:MessageHit[]=[];
+    if(searching){
+     let offset:number|null=0;
+     while(active&&offset!==null){
+      const batch=await api('messageIndex?offset='+offset);
+      for(const m of batch.messages)results.push({id:m.id,body:m.body,
+       href:m.channelId?'/orientation/channel?id='+m.channelId:'/orientation/thread?id='+m.assignmentId});
+      offset=batch.next;
+     }
+    }
+    if(active){setMessages(results);setError('')}
    }catch(e){if(active){setMessages([]);setError((e as Error).message)}}
   }
   const refresh=()=>{if(!document.hidden)void load()};
   refresh();const timer=setInterval(refresh,15000);
   document.addEventListener('visibilitychange',refresh);
   return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)};
- },[]);
+ },[searching]);
  useEffect(()=>{
   function key(e:KeyboardEvent){
    if(e.ctrlKey||e.metaKey||e.altKey||!(window.matchMedia('(min-width:1200px)').matches))return;
