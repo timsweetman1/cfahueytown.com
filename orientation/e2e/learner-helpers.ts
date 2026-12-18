@@ -15,7 +15,7 @@ export async function activate(page:Page,email='maya@example.invalid'){
  await page.getByLabel('New password',{exact:true}).fill(password);
  await page.getByLabel('Confirm password').fill(password);
  await page.getByRole('button',{name:'Set password and open orientation'}).click();
- if(email==='riley@example.invalid'){await expect(page.getByRole('heading',{level:1})).toHaveText('Trainer Today');await page.getByRole('link',{name:'My orientation'}).click()}
+ if(email==='riley@example.invalid'){await expect(page.getByRole('heading',{level:1})).toHaveText('Leader coverage');await page.getByRole('link',{name:'My orientation'}).click()}
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic opening film');
  await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
 }

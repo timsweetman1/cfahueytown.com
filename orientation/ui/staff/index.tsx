@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {api,type Card} from './api';
 import {restore} from './queue';
+import Coverage from './coverage';
 import Observe from './observe';
 import Board from './board';
 import {CardLink} from './cards';
@@ -17,7 +18,7 @@ function Today(){
  <ul className="today-list">{[...data.training,...data.leading].map((c:Card&{handoff?:string})=><li key={c.id}><CardLink card={c}/><p>Practicing: {c.steps.filter(s=>s.level!==3).map(s=>s.title).join(' · ')||'Ready for review'}</p>{c.handoff&&<p>{c.handoff}</p>}</li>)}</ul>
  {!data.training.length&&!data.leading.length&&<p>No trainees assigned.</p>}</>}</>;
 }
-export default function Staff({route,email}:{route:string;email:string}){
+export default function Staff({route,email,capabilities}:{route:string;email:string;capabilities:string[]}){
  useEffect(()=>restore(email),[email]);
- return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav aria-label="Training"><a href="/orientation/today">Today</a><a href="/orientation/board">Station board</a><a href="/orientation/inbox">Inbox</a><a href="/orientation/channels">Channels</a><a href="/orientation/handoffs">Handoffs</a><a href="/orientation/course">My orientation</a></nav><p className="eyebrow">Staff only</p>{route==='inbox'?<Inbox/>:route==='thread'?<Conversation/>:route==='channels'?<Channels/>:route==='channel'?<Conversation channel/>:route==='handoffs'?<><h1>Staff handoffs</h1><Handoffs/></>:route==='board'?<Board/>:route==='assignment'?<Observe/>:<Today/>}</main>;
+ return <main className="staff"><link rel="stylesheet" href="/orientation-ui/staff.css"/><nav aria-label="Training">{capabilities.includes('training.lead')&&<a href="/orientation/coverage">Coverage</a>}{capabilities.some(c=>c==='grants.admin'||c==='templates.publish')&&<a href="/orientation/admin">Admin</a>}<a href="/orientation/today">Today</a><a href="/orientation/board">Station board</a><a href="/orientation/inbox">Inbox</a><a href="/orientation/channels">Channels</a><a href="/orientation/handoffs">Handoffs</a><a href="/orientation/course">My orientation</a></nav><p className="eyebrow">Staff only</p>{route==='coverage'?<Coverage/>:route==='inbox'?<Inbox/>:route==='thread'?<Conversation/>:route==='channels'?<Channels/>:route==='channel'?<Conversation channel/>:route==='handoffs'?<><h1>Staff handoffs</h1><Handoffs/></>:route==='board'?<Board/>:route==='assignment'?<Observe/>:<Today/>}</main>;
 }

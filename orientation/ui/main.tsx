@@ -5,6 +5,8 @@ import VideoCourse from './video-course';
 import {navigate,useRoute} from './router';
 const LearnerMessages=lazy(()=>import('./learner-messages'));
 const Staff=lazy(()=>import('./staff'));
+const Owner=lazy(()=>import('./owner'));
+const Admin=lazy(()=>import('./admin'));
 const Records=lazy(()=>import('./records'));
 const ImportCourse=lazy(()=>import('./import-course'));
 const base='/orientation';
@@ -43,8 +45,9 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  async function openSession(){
    const {user:sessionUser}=await call('state');
    const staff=sessionUser?.capabilities?.some((c:string)=>c==='training.observe'||c==='training.lead');
-   if(staff&&['start','activate'].includes(route)){setUser(sessionUser);navigate(base+'/today',true);return}
-   if(sessionUser && !['records','today','board','assignment','inbox','thread','channels','channel','handoffs','messages'].includes(route)){
+   if(sessionUser?.manager&&['start','activate'].includes(route)){setUser(sessionUser);navigate(base+'/owner',true);return}
+   if(staff&&['start','activate'].includes(route)){setUser(sessionUser);navigate(base+(sessionUser.capabilities.includes('training.lead')?'/coverage':'/today'),true);return}
+   if(sessionUser && !['records','owner','admin','coverage','today','board','assignment','inbox','thread','channels','channel','handoffs','messages'].includes(route)){
      const material=await call('course');
      setData(material);
      if(route!=='course')navigate(start,true);
@@ -67,9 +70,11 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <SignIn onSignedIn={openSession}/>;
+ if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner/>:<main className="account"><h1>Not found</h1></main>}</>;
+ if(user&&route==='admin')return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='grants.admin'||c==='templates.publish')?<Admin capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
  if(user&&(route==='messages'||route==='thread'&&!user.capabilities.some(c=>c==='training.observe'||c==='training.lead')))return <><Header signOut={signOut}/><LearnerMessages thread={route==='thread'}/></>;
- if(user&&['today','board','assignment','inbox','thread','channels','channel','handoffs'].includes(route))return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='training.observe'||c==='training.lead')?<Staff route={route} email={user.email}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
+ if(user&&['coverage','today','board','assignment','inbox','thread','channels','channel','handoffs'].includes(route))return <><Header signOut={signOut}/>{(route==='coverage'?user.capabilities.includes('training.lead'):user.capabilities.some(c=>c==='training.observe'||c==='training.lead'))?<Staff route={route} email={user.email} capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
  const Player=data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson')||data?.paused?VideoCourse:Course;
  return data?<><p className="messages-link"><a href={base+'/messages'}>Messages</a></p><Player {...data} email={user?.email} onLogout={signOut}/></>:<main className="account"><p>Opening orientation…</p></main>;
 }
