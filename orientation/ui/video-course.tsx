@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import HomeScreenHint from './home-screen-hint';
 import LessonMedia,{preview,type MediaStep} from './lesson-media';
 import {nextPosition,positionKey,previousClip,type Swipe} from './reel-nav';
 type Quiz={kind:'quiz';module:number;prompt:string;choices:string[]};
@@ -69,7 +70,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
    <p>Receipt <span data-testid="receipt-id">{proof.receipt}</span></p><ul>{proof.acknowledgments.map(a=><li key={a}>{a}</li>)}</ul><button onClick={()=>window.print()}>Print or save receipt</button></>}
  </article>:home?<article className="resume-home"><div className="resume-preview"><img src={preview} alt=""/><button className="primary" onClick={()=>setHome(false)}>Resume</button></div>
   <div className="sheet"><p className="eyebrow">Current milestone · {milestone}</p><h1 tabIndex={-1} ref={heading}>Welcome back</h1>
-  <p>Next: {step.kind==='quiz'?step.prompt:step.kind==='finish'?'Review your acknowledgment':step.title}</p></div></article>
+  <p>Next: {step.kind==='quiz'?step.prompt:step.kind==='finish'?'Review your acknowledgment':step.title}</p><HomeScreenHint/></div></article>
  :<article className={'sheet'+(stage?' reels':'')}>
   {stage&&<button className="reel-close" aria-label="Close player" onClick={close}>✕</button>}
   <div className="step-head">{stage&&cue&&<p className="reel-captions" aria-hidden="true">{cue}</p>}<p className="eyebrow">{milestone}</p><h1 tabIndex={-1} ref={heading}>{step.kind==='quiz'?'Checkpoint':step.kind==='finish'?'Finish orientation':step.title}</h1></div>
