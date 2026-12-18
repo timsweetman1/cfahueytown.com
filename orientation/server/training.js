@@ -10,7 +10,7 @@ import {accessOf,requireCapability} from './access.js';
 import {command,updateAtRev} from './commands.js';
 import {ensureShift,nextShift,shiftsAt} from './shifts.js';
 import {publishTemplates,templateStatus} from './templates.js';
-import {cardLanes,levelNames,progress,visibleLanes} from './training-rules.js';
+import {cardLanes,levelNames,levelLabels,progress,visibleLanes} from './training-rules.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
@@ -71,12 +71,13 @@ async function approvalsFor(client,ids){
 // Pure: the summary every list shows. Counts come from levels, never from stored states.
 function summary(row,observations,approvals){
   const own=observations.filter(o=>o.assignmentId===row.id);
-  const {counts,ready}=progress(row.station_body.sections,own);
+  const {counts,ready,steps}=progress(row.station_body.sections,own);
   const active=approvals.find(a=>a.assignmentId===row.id&&!a.reopenedAt);
   const last=own.reduce((latest,o)=>!latest||o.observedAt>latest?o.observedAt:latest,null);
   const body=row.station_body;
   return {id:row.id,view:row.view,person:{id:row.person_id,name:row.person_name},cycle:row.cycle,
     station:{id:row.station,key:row.station_key,title:body.title,version:row.version,lane:body.lane??null,...(body.duty?{duty:body.duty}:{})},
+    steps:steps.map(s=>({key:s.key,title:row.station_body.sections.flatMap(section=>section.steps).find(step=>step.key===s.key).title,level:s.latest?.level??null})),
     stage:row.stage,position:Number(row.position),rev:row.rev,counts,ready,approved:active?{at:active.approvedAt}:null,lastObservedAt:last};
 }
 async function summaries(client,rows){
@@ -125,7 +126,7 @@ async function assignment(db,access,query){
   const {rows:staff}=await db.query(`SELECT person_id AS id,orientation.person_name(person_id) AS name,added_at AS "addedAt"
     FROM orientation.training_current_staff WHERE assignment_id=$1 ORDER BY added_at,id`,[row.id]);
   const corrected=new Set(observations.map(o=>o.corrects).filter(Boolean));
-  return {assignment:{...base,sections,staff,approvals,
+  return {levelLabels,assignment:{...base,sections,staff,approvals,
     observations:observations.map(o=>({...o,corrected:corrected.has(o.id)})).reverse()}};
 }
 
