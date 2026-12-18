@@ -3,7 +3,7 @@ import {activate,resume} from './learner-helpers';
 
 test('C05 switch account clears learner screens through history, refresh and reopening',async({page,context})=>{
  await activate(page);
- await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await page.getByRole('button',{name:/^(Continue|Next clip)$/}).click();
  await expect(page.getByRole('heading',{level:1})).toHaveText('Synthetic lesson 1');
  await page.goto('/orientation/lesson/1');
  await page.getByRole('button',{name:'Not you? Switch account',exact:true}).click();

@@ -52,7 +52,7 @@ export default function ReelPlayer({src,step,version,replay,onDone,onError,onCap
  },[src]);
  // The current manifest has no checkpoint explanation cue mapping: replay the whole clip.
  useEffect(()=>{if(replay){const v=video.current;if(v){v.currentTime=0;void play()}}},[replay]);
- return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onKeyDown={e=>{
+ return <div className={'reel'+(held?' held':'')+(bump?' bump':'')} tabIndex={0} role="group" aria-label="Video player" onClickCapture={()=>{if(onSwipe&&hint)dismiss()}} onKeyDown={e=>{
   if(e.target!==e.currentTarget)return;
   const v=video.current!;const index=Math.max(0,chapters.findLastIndex(c=>c.start<=v.currentTime));
   if(['m','M',' ','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();

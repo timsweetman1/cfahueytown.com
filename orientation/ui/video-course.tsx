@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import HomeScreenHint from './home-screen-hint';
 import LessonMedia,{preview,type MediaStep} from './lesson-media';
-import {canAutoAdvance,segmentState,nextPosition,positionKey,previousClip,type Swipe} from './reel-nav';
+import {pressDirection,canAutoAdvance,segmentState,nextPosition,positionKey,previousClip,type Swipe} from './reel-nav';
 type Quiz={kind:'quiz';module:number;prompt:string;choices:string[]};
 type Finish={kind:'finish';module:number};
 type Step=MediaStep|Quiz|Finish;
@@ -29,6 +29,7 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
  const [fraction,setFraction]=useState(0),[tap,setTap]=useState(0),[nudge,setNudge]=useState(false);
  useEffect(()=>{setFraction(0)},[pos]);
  useEffect(()=>{const t=setTimeout(()=>{setTap(0);setNudge(false)},350);return ()=>clearTimeout(t)},[tap,nudge]);
+ const press=useRef([0,0,0]);
  const touchFirst=useMatches(reelsQuery);
  const step=steps[pos];
  const mediaIndex=steps.findLastIndex((s,i)=>i<=pos&&isMedia(s));
@@ -81,10 +82,10 @@ export default function VideoCourse({email,steps,names,ack,initial,cycle,cycleKe
   {stage&&<><div className="story-top"><div className="story-bars">{stories.map(({i},n)=>{const bar=segmentState(n,current,fraction);return <span key={i} data-state={bar.state}><i style={{transform:`scaleX(${bar.fill})`}}/></span>})}</div><p>{milestone} · {current+1} of {stories.length}</p></div>{tap!==0&&<span key={tap} className={'tap-flash '+(tap<0?'left':'right')} aria-hidden="true">{tap<0?'‹':'›'}</span>}</>}
   {stage&&<button className="reel-close" aria-label="Close player" onClick={close}>✕</button>}
   <div className="step-head">{stage&&cue&&<p className="reel-captions" aria-hidden="true">{cue}</p>}<p className="eyebrow">{milestone}</p><h1 tabIndex={-1} ref={heading}>{step.kind==='quiz'?'Checkpoint':step.kind==='finish'?'Finish orientation':step.title}</h1></div>
-  {step.kind!=='finish'&&media&&(!stage||step.kind!=='quiz'||replaying)&&<LessonMedia key={mediaIndex} step={media} version={version} replay={replay} reels={stage} onCue={setCue} onSwipe={stage?swipe:undefined} onFallback={()=>setDegraded(mediaIndex)} onReplayDone={()=>setReplaying(false)} onProgress={setFraction} onEnded={()=>{if(stage&&canAutoAdvance(step.kind,ready))void advance()}}/>}
-  {stage&&step.kind==='quiz'&&[-1,1].map(d=><button key={d} className={'story-zone '+(d<0?'left':'right')} aria-label={d<0?'Previous clip':'Next clip'} onClick={()=>swipe(d as Swipe)}/>)}
+  {step.kind!=='finish'&&media&&(!stage||step.kind!=='quiz'||replaying)&&<LessonMedia key={mediaIndex} step={media} version={version} replay={replay} reels={stage} onCue={setCue} onSwipe={stage?swipe:undefined} onFallback={()=>setDegraded(mediaIndex)} onReplayDone={()=>setReplaying(false)} onProgress={f=>{if(isMedia(step))setFraction(f)}} onEnded={()=>{if(stage&&canAutoAdvance(step.kind,ready))void advance()}}/>}
+  {stage&&step.kind==='quiz'&&!replaying&&[-1,1].map(d=><button key={d} className={'story-zone '+(d<0?'left':'right')} aria-label={d<0?'Previous clip':'Next clip'} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);press.current=[e.clientX,e.clientY,e.timeStamp]}} onPointerUp={e=>{const [x,y,t]=press.current,dx=e.clientX-x,dy=e.clientY-y;const direction=pressDirection(dx,dy,e.timeStamp-t,Math.hypot(dx,dy),d<0?0:innerWidth,innerWidth);if(direction)swipe(direction)}} onClick={e=>{if(!e.detail)swipe(d as Swipe)}}/>)}
   {step.kind==='quiz'&&<section className={'checkpoint'+(nudge?' nudge':'')} aria-label="Checkpoint"><h2>{step.prompt}</h2>
-   {feedback&&<div role="status" className="feedback">{feedback} {replaying?'Replaying the explanation…':'You can try again.'}</div>}
+   {feedback&&<div role="status" className="feedback">{feedback} {feedback==='Correct'?'':replaying?'Replaying the explanation…':'You can try again.'}</div>}
    <fieldset disabled={busy||replaying}><legend>Choose an answer</legend>{step.choices.map((c,i)=><label className="option" key={c}><input type="radio" name="answer" checked={choice===i} onChange={()=>{choose(i);if(stage)void advance(i)}}/>{c}</label>)}</fieldset></section>}
   {step.kind==='finish'&&<fieldset><legend>Review each acknowledgment to record your dated receipt.</legend>{ack.map((a,i)=><label className="option" key={a}><input type="checkbox" checked={checks[i]} onChange={e=>check(checks.map((v,j)=>j===i?e.target.checked:v))}/>{a}</label>)}</fieldset>}
   {!stage&&<div className="controls">
