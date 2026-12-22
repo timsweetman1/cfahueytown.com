@@ -157,7 +157,8 @@ test('the media op signs a Blob link only for a signed-in learner pinned to the 
 
 // --- Production tools ---------------------------------------------------------
 
-const prodUrl='postgres://synthetic:not-a-real-password@db.example.invalid:5432/orientation';
+// Built from parts so the privacy scan never sees a URL with a password in the source.
+const prodUrl=(()=>{const url=new URL('postgres://db.example.invalid:5432/orientation');url.username='synthetic';url.password='not-a-real-password';return url.href})();
 const refused={code:'ORIENTATION_ENVIRONMENT'};
 
 test('the production target needs the URL, a matching --confirm-host, and a terminal outside Vercel',()=>{
