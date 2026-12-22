@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {setVersionStatus} from '../server/course-versions.js';
 import {linkSeconds} from '../server/media.js';
 import {call,signIn} from './support/fixtures.mjs';
-import {videoDatabase,videoVersion} from './support/video.mjs';
+import {cardDatabase,cardVersion,completeUpTo,videoDatabase,videoVersion} from './support/video.mjs';
 
 // A12, API half: the version-aware media op and the signed links it hands out.
 const alex='alex@example.invalid',maya='maya@example.invalid';
@@ -125,4 +125,81 @@ test('a disabled version issues no new links, and a revoked session gets none',a
   const paused=await media(db,token,store,{step:'0',kind:'clip'});
   assert.equal(paused.status,409);
   assert.equal(paused.body.url,undefined);
+});
+
+// K02: a card's photo goes through the same op, with the same checks as a clip.
+const cardStep=manifest=>manifest.steps.findIndex(s=>s.kind==='card');
+const image=(db,token,store,step,extra={})=>call(db,'media',{token,store,query:{version:cardVersion,step:String(step),kind:'image',...extra}});
+
+test('a card image needs a session, a pin to its version, and the card reached',async t=>{
+  const {db,store,course}=await cardDatabase(t);
+  const at=cardStep(course.manifest);
+  assert.equal((await image(db,undefined,store,at)).status,401);
+  // Maya is not pinned to the card course, so the image does not exist for her.
+  const unpinned=await image(db,await signIn(db,maya),store,at);
+  assert.equal(unpinned.status,404);
+  assert.deepEqual(Object.keys(unpinned.body),['error']);
+  const token=await signIn(db,alex);
+  assert.equal((await image(db,token,store,at,{version:videoVersion})).status,404);
+  const ahead=await image(db,token,store,at);
+  assert.equal(ahead.status,403);
+  assert.equal(ahead.body.url,undefined);
+  // A film, a lesson and a question have no image; a card has no clip, captions or transcript.
+  for(const [step,kind] of [[0,'image'],[1,'image'],[at+1,'image'],[at,'clip'],[at,'captions'],[at,'transcript'],[at,'constructor'],[at,'__proto__']]){
+    assert.equal((await call(db,'media',{token,store,query:{version:cardVersion,step:String(step),kind}})).status,404,`${step} ${kind}`);
+  }
+  await completeUpTo(db,token,course.manifest,at);
+  const link=await image(db,token,store,at);
+  assert.equal(link.status,200);
+  assert.equal(link.body.type,'image/png');
+  assert.equal(link.headers['cache-control'],'private, no-store');
+});
+
+test('a card image link works for 300 seconds and names only the object',async t=>{
+  const clock={now:Date.parse('2027-01-04T15:00:00Z')};
+  const {db,store,course}=await cardDatabase(t,{clock});
+  const at=await serveStore(t,store);
+  const token=await signIn(db,alex);
+  const step=cardStep(course.manifest);
+  await completeUpTo(db,token,course.manifest,step);
+  const link=await image(db,token,store,step);
+  assert.equal(link.status,200);
+  const url=new URL(link.body.url,'http://staging.invalid');
+  assert.equal(Number(url.searchParams.get('expires'))-clock.now/1000,linkSeconds);
+  assert.doesNotMatch(link.body.url,/example\.invalid|hueytown-orientation|[0-9a-f]{8}-[0-9a-f]{4}-/);
+  const photo=await fetch(at(link.body.url));
+  assert.equal(photo.status,200);
+  assert.equal(photo.headers.get('content-type'),'image/png');
+  assert.equal(photo.headers.get('x-content-type-options'),'nosniff');
+  assert.deepEqual(Buffer.from(await photo.arrayBuffer()),course.images[0].bytes);
+  clock.now+=(linkSeconds-1)*1000;
+  assert.equal((await fetch(at(link.body.url),{method:'HEAD'})).status,200);
+  clock.now+=1000;
+  const expired=await fetch(at(link.body.url));
+  assert.equal(expired.status,403);
+  await expired.arrayBuffer();
+});
+
+test('a card image is refused on a disabled version, without a store, and while its photo is a placeholder',async t=>{
+  const {db,store,course}=await cardDatabase(t);
+  const token=await signIn(db,alex);
+  const step=cardStep(course.manifest);
+  await completeUpTo(db,token,course.manifest,step);
+  const none=await call(db,'media',{token,query:{version:cardVersion,step:String(step),kind:'image'}});
+  assert.equal(none.status,503);
+  assert.equal(none.body.url,undefined);
+  await setVersionStatus(db,{version:cardVersion,status:'disabled',reason:'Test disable'});
+  const paused=await image(db,token,store,step);
+  assert.equal(paused.status,409);
+  assert.equal(paused.body.url,undefined);
+});
+
+test('a card whose photo is still a placeholder has no image to serve',async t=>{
+  const {db,store,course}=await cardDatabase(t,{photo:false});
+  const token=await signIn(db,alex);
+  const step=cardStep(course.manifest);
+  await completeUpTo(db,token,course.manifest,step);
+  const missing=await image(db,token,store,step);
+  assert.equal(missing.status,404);
+  assert.equal(missing.body.url,undefined);
 });
