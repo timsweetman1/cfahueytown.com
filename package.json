@@ -22,7 +22,7 @@
     "staging:redeploy": "bash staging/redeploy.sh"
   },
   "dependencies": {
-    "@vercel/blob": "2.9.0",
+    "@vercel/blob": "3.0.1",
     "pg": "8.23.0"
   },
   "devDependencies": {
