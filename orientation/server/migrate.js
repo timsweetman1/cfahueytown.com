@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
-import {requireDisposable} from './environment.js';
+import {requireConfirmedProduction,requireDisposable} from './environment.js';
 import {forgetSchema} from './persons.js';
 import {transaction} from './transaction.js';
 
@@ -39,8 +39,11 @@ export const migrations=await loadMigrations();
 // Each migration commits together with its ledger row, so an interrupted run
 // leaves the ledger matching the schema and a rerun picks up where it stopped.
 // `afterEach` runs after each commit; tests use it to interrupt at that boundary.
-export async function migrate(db,{list=migrations,afterEach}={}){
-  await requireDisposable(db);
+// `production` is a target from productionToolTarget (db:migrate:production);
+// without one the database must be marked staging or test, as always.
+export async function migrate(db,{list=migrations,afterEach,production}={}){
+  if(production!==undefined)requireConfirmedProduction(production);
+  else await requireDisposable(db);
   const results=[];
   for(const m of list){
     const outcome=await transaction(db,async client=>{

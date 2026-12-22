@@ -14,7 +14,7 @@ const keyPattern=new RegExp(`^[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\\.(?:
 
 function storeError(status,message){const error=new Error(message);error.status=status;return error}
 export const validKey=key=>typeof key==='string'&&key.length<=200&&keyPattern.test(key);
-const typeOf=key=>types[key.slice(key.lastIndexOf('.')+1)];
+export const typeOf=key=>types[key.slice(key.lastIndexOf('.')+1)];
 
 // Pure: one `Range` header against a size. null means no range was asked for;
 // 'unsatisfiable' gets a 416. Only single ranges, as the media op accepts today.
