@@ -2,7 +2,35 @@
   "name": "cfahueytown",
   "private": true,
   "type": "module",
-  "scripts": {"build": "node orientation/scripts/build.mjs"},
-  "dependencies": {"pg": "8.23.0"},
-  "devDependencies": {"esbuild": "0.28.0", "react": "19.2.6", "react-dom": "19.2.6"}
+  "scripts": {
+    "build": "node orientation/scripts/build.mjs",
+    "test": "node --test orientation/tests/*.test.mjs",
+    "privacy-scan": "node scripts/privacy-scan.mjs",
+    "db:migrate": "node orientation/scripts/db-migrate.mjs",
+    "db:seed": "node orientation/scripts/db-seed.mjs",
+    "db:migrate:production": "node orientation/scripts/db-migrate-production.mjs",
+    "course:load:production": "node scripts/load-production-course.mjs",
+    "course:assign:production": "node orientation/scripts/course-assign-production.mjs",
+    "db:import-templates": "node scripts/import-templates.mjs",
+    "staging:up": "node staging/up.mjs",
+    "staging:migrate": "node staging/with-env.mjs migrate",
+    "staging:seed": "node staging/with-env.mjs seed",
+    "staging:start": "node staging/with-env.mjs start",
+    "budget": "node orientation/scripts/bundle-budget.mjs",
+    "e2e": "playwright test",
+    "staging:reset": "bash staging/reset.sh",
+    "staging:redeploy": "bash staging/redeploy.sh"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@electric-sql/pglite": "0.6.3",
+    "@playwright/test": "^1.66.0",
+    "esbuild": "0.28.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  }
 }

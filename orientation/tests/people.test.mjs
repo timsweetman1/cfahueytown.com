@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {parsePeopleCsv,people} from '../server/people.js';
 import {digest} from '../server/accounts.js';
 import {invitationMail} from '../server/alerts.js';
+import {PGlite} from '@electric-sql/pglite';
 
 const manager={email:'manager@example.invalid',manager:true};
 const config={managers:[{addressHash:digest('reserved@example.invalid')}]};
@@ -87,15 +88,8 @@ test('revoked manager cannot read account previews or mutate learner state',asyn
   }
 });
 
-// Optional, dev-only PostgreSQL in memory. No database URL, real users or mail transport.
-// Install @electric-sql/pglite in the test environment for the SQL integration cases.
-const {PGlite}=await import('@electric-sql/pglite').catch(error=>{
-  if(error.code==='ERR_MODULE_NOT_FOUND'&&error.message.includes("package '@electric-sql/pglite'"))return {};
-  throw error;
-});
-test('manager import and staged invitations in isolated PostgreSQL',{
-  skip:PGlite?false:'Requires @electric-sql/pglite for the in-memory SQL tests'
-},async t=>{
+// Dev-only PostgreSQL in memory. No database URL, real users or mail transport.
+test('manager import and staged invitations in isolated PostgreSQL',async t=>{
   const pg=new PGlite();
   t.after(async()=>pg.close());
   const schema=await readFile(new URL('../server/schema.sql',import.meta.url),'utf8');

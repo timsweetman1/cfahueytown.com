@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
-import {digest,normalize,requireValue} from './accounts.js';
-import {transaction} from './store.js';
+import {recheckOwner} from './access.js';
+import {newHireVersion,pinNewHires} from './new-hires.js';
+import {transaction} from './transaction.js';
+import {digest,normalize,requireValue} from './values.js';
 
 const maxRows=500, maxBytes=256*1024;
 const stale='The import has changed. Preview the CSV again before importing.';
@@ -143,7 +145,8 @@ async function queue(client,selected,protectedEmail,alreadyLocked=false){
   return {queued:queued.rowCount};
 }
 
-export async function people(db,actor,input,config){
+// `newHire` is the version brand-new imported accounts start on (new-hires.js).
+export async function people(db,actor,input,config,{newHire=newHireVersion()}={}){
   requireValue(actor?.manager===true&&normalize(actor.email),403,forbidden);
   const action=input?.action;
   requireValue(['preview','import','invite'].includes(action),400,'Choose a people action.');
@@ -155,8 +158,7 @@ export async function people(db,actor,input,config){
   const protectedEmail=email=>email===normalize(actor.email)||hashes.has(digest(email));
   const rows=action==='invite'?null:parsePeopleCsv(input.csv);
   return transaction(db,async client=>{
-    const current=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active AND manager FOR SHARE',[actor.email]);
-    requireValue(current.rowCount===1,403,forbidden);
+    await recheckOwner(client,actor);
     if(action==='invite')return queue(client,input.emails,protectedEmail);
     const preview=await review(client,actor,input.csv,rows,protectedEmail,action==='import');
     if(action==='preview')return preview;
@@ -168,6 +170,7 @@ export async function people(db,actor,input,config){
       [fresh.map(r=>r.email),fresh.map(r=>r.name||null)]);
     requireValue(inserted.rowCount===fresh.length,409,stale);
     const {queued}=await queue(client,fresh.map(r=>r.email),protectedEmail,true);
+    await pinNewHires(client,fresh.map(r=>r.email),{version:newHire,actorEmail:actor.email});
     return {created:inserted.rowCount,queued};
   });
 }
