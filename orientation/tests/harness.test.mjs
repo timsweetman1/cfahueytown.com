@@ -111,7 +111,7 @@ test('two seeds racing on Postgres 16 write each row once',{skip:postgresSkip},a
   await migrate(db);
   await Promise.all([seed(db),seed(db),seed(db)]);
   const after=await counts(db);
-  assert.equal(after['orientation.accounts'],7);
+  assert.equal(after['orientation.accounts'],stagingPeople.length);
   assert.equal(after['orientation.grants'],5+1);
 });
 
@@ -508,4 +508,29 @@ test('gzip and revalidation are limited to the right representations',async t=>{
   const open=async cookie=>(await app.request('/orientation/service/state?open=start',{cookie})).json();
   assert.equal((await open(owner)).course,undefined);
   assert.deepEqual(await open(),{user:null});
+});
+
+test('the seed adds Casey Learner, a reviewer pinned to no course, and keeps Maya the seeded learner',async t=>{
+  stagingEnv(t);
+  const db=await marked(t,'pglite');
+  await migrate(db);
+  await seed(db,{store:objectStore(t),clips:false});
+  const learners=stagingPeople.filter(p=>p.role==='learner').map(p=>p.email);
+  assert.deepEqual(learners,['maya@example.invalid','casey@example.invalid']);
+  const {rows:[casey]}=await db.query(`SELECT a.display_name,(SELECT count(*)::int FROM orientation.course_assignments c WHERE c.person_id=l.person_id) AS pins,
+    (SELECT count(*)::int FROM orientation.active_grants g WHERE g.person_id=l.person_id) AS grants
+    FROM orientation.logins l JOIN orientation.accounts a USING (email) WHERE l.email='casey@example.invalid' AND l.valid_until IS NULL`);
+  assert.deepEqual(casey,{display_name:'Casey Learner',pins:0,grants:0});
+  const {rows:[role]}=await db.query("SELECT label,role FROM staging.role_logins WHERE email='casey@example.invalid'");
+  assert.deepEqual(role,{label:'Course reviewer',role:'learner'});
+});
+
+test('staging reset only drops the database staging:up made, and looks for the course outside the checkout',async()=>{
+  const {adminUrl,privateCourseSource}=await import('../../staging/reset.mjs');
+  const url='postgresql://orientation@/orientation_staging?host=%2Ftmp%2Fstaging%2Frun&port=5433';
+  assert.equal(adminUrl(url),'postgresql://orientation@/postgres?host=%2Ftmp%2Fstaging%2Frun&port=5433');
+  for(const other of ['postgres://user@db.example.invalid/orientation','postgresql://orientation@/orientation_test?host=x',undefined,''])
+    assert.equal(adminUrl(other),null);
+  assert.equal(privateCourseSource({},'/srv/staging-home'),'/srv/staging-home/private-course');
+  assert.equal(privateCourseSource({ORIENTATION_STAGING_PRIVATE_COURSE:'/srv/course'},'/srv/staging-home'),'/srv/course');
 });
