@@ -4,7 +4,8 @@ import {requireValue} from './values.js';
 // What each role may do. Later deliverables add their own capabilities here;
 // scoped checks (which station, which assignment) live with the data they guard.
 const roleCapabilities={
-  owner:['roster.read','roster.write','identity.update','grants.staff','grants.admin','training.lead','training.observe','templates.publish'],
+  // Only the owner releases a course version or assigns people to one (decision 0005).
+  owner:['roster.read','roster.write','identity.update','grants.staff','grants.admin','training.lead','training.observe','templates.publish','courses.release'],
   admin:['grants.staff'],
   shift_leader:['training.lead'],
   trainer:['training.observe'],

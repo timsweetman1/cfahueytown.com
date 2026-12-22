@@ -1,7 +1,7 @@
 import {currentPin,evidence,hasVersions} from './cycles.js';
 import {recordStep,stepsReached} from './course-progress.js';
 import {disposableDatabase,requireDisposable} from './environment.js';
-import {manifestHash,publicCourse,sha256,validateManifest} from './manifest.js';
+import {findPlaceholders,manifestHash,publicCourse,sha256,validateManifest} from './manifest.js';
 import {hasPeople} from './persons.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
@@ -50,7 +50,19 @@ export async function writeVersion(db,{manifest,files,by=null,reason}){
 export async function versionStatus(db,version){
   return (await db.query('SELECT status FROM orientation.course_version_status WHERE version=$1 ORDER BY id DESC LIMIT 1',[version])).rows[0]?.status??null;
 }
+// Pure: the refusal for releasing a manifest that still has placeholders, or
+// null when it has none. It names every place, so the owner knows what to fill.
+export function releaseRefusal(manifest){
+  const found=findPlaceholders(manifest);
+  if(!found.length)return null;
+  const error=new Error(`This version still has ${found.length} placeholder${found.length>1?'s':''}, so it cannot be released: ${found.map(p=>p.where).join(', ')}.`);
+  error.status=409;
+  error.detail={placeholders:found.map(({type,where})=>({type,where}))};
+  return error;
+}
+
 // Draft to published, or either to disabled, as a dated event. Nobody's pin moves.
+// Publishing is refused while any placeholder remains (decision 0004).
 export async function setVersionStatus(db,{version,status,by=null,reason}){
   requireValue(['published','disabled'].includes(status),400,'Choose published or disabled.');
   return transaction(db,async client=>{
@@ -58,6 +70,11 @@ export async function setVersionStatus(db,{version,status,by=null,reason}){
     const current=await versionStatus(client,version);
     requireValue(current,404,'Course version not found.');
     if(current===status)return {version,status,changed:false};
+    if(status==='published'){
+      const {manifest}=(await client.query('SELECT manifest FROM orientation.course_versions WHERE version=$1',[version])).rows[0];
+      const refusal=releaseRefusal(manifest);
+      if(refusal)throw refusal;
+    }
     await client.query('INSERT INTO orientation.course_version_status(version,status,set_by,reason) VALUES ($1,$2,$3,$4)',
       [version,status,by,reasonText(reason)]);
     return {version,status,changed:true};
