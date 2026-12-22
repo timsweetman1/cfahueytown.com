@@ -62,10 +62,42 @@ POST. Without it, the server falls back to `X-Forwarded-Host` and `X-Forwarded-P
 | Trainer | `alex@example.invalid` | Trainer, front of house |
 | Trainer | `jo@example.invalid` | Trainer, front of house |
 | Unrelated trainer | `sam@example.invalid` | Trainer, kitchen |
-| Learner | `maya@example.invalid` | Learner |
+| Learner | `maya@example.invalid` | Learner, pinned to the synthetic video course (or the private course, when loaded) |
+| Course reviewer | `casey@example.invalid` | Learner pinned to no course version, so the owner can assign one (a draft, say) and walk it |
 
 Scope keys are placeholders until D3 imports the station board. D3 and D5 add their own
 seed steps.
+
+## Redeploy and reset
+
+On the staging host, two commands keep hosted staging current and clean. Both restart the
+server in its tmux session with the same start command the hosted service runs, and neither
+reads or prints the reviewer passcode.
+
+```sh
+bash staging/redeploy.sh  # fetch the branch, npm ci, build, staging:up, migrate, seed, restart
+npm run staging:reset     # drop and recreate the staging database, migrate, seed, reload the private course, restart
+```
+
+`redeploy.sh` refuses a checkout with local changes, checks out the branch head detached
+(`ORIENTATION_STAGING_BRANCH`, default `release/od1-20261217-015255`) and ends by confirming
+that `HEAD` equals the fetched head. `staging:up` keeps the existing `staging.env`, so the
+passcode survives every redeploy.
+
+`staging:reset` drops only the database `staging:up` made, and only when it is marked
+`staging`. It reloads the private course with `scripts/load-private-course.mjs` (counts only)
+when the unpacked source is at `ORIENTATION_STAGING_PRIVATE_COURSE` (default
+`$ORIENTATION_STAGING_HOME/private-course`, outside the checkout); without it, only the
+synthetic courses are seeded. Synthetic clips already in the object store are reused, so a
+reset takes seconds.
+
+Both read these optional settings:
+
+| Name | Default |
+|---|---|
+| `ORIENTATION_STAGING_TMUX` | `svc-8787` |
+| `ORIENTATION_STAGING_START` | `$ORIENTATION_STAGING_HOME/start.sh` (the hosted service's start command) |
+| `ORIENTATION_STAGING_PRIVATE_COURSE` | `$ORIENTATION_STAGING_HOME/private-course` |
 
 ## Settings
 

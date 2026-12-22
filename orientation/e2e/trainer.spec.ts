@@ -9,7 +9,7 @@ test('staff Today, learner refusal, and unrelated trainer assignment isolation',
  await shot(page,'today',info.project.name);const [card]=await cards(page);
  await login(page,'maya@example.invalid');
  for(const route of ['today','board']){await page.goto('/orientation/'+route);await expect(page.getByRole('heading',{name:'Not found'})).toBeVisible()}
- await login(page,'casey@example.invalid');await expect(page.getByText('No trainees assigned.')).toBeVisible();
+ await login(page,'drew@example.invalid');await expect(page.getByText('No trainees assigned.')).toBeVisible();
  await page.goto('/orientation/assignment?id='+card.id);await expect(page.getByRole('heading',{name:'Not found'})).toBeVisible();
  expect((await page.request.get('/orientation/service/assignment?id='+card.id)).status()).toBe(404);
  await page.goto('/orientation/board');await expect(page.getByRole('heading',{name:'Station board'})).toBeVisible();

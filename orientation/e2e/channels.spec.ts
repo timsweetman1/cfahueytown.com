@@ -14,6 +14,6 @@ test('staff channel unread and access boundaries',async({page},info)=>{
  await expect.poll(async()=>(await get(page,'channel?channelId='+channel.id)).unread).toBe(0);
  await login(page,'maya@example.invalid');for(const path of ['channels','channel?id='+channel.id,'inbox','handoffs']){await page.goto('/orientation/'+path);await expect(page.getByRole('heading',{name:'Not found',exact:true})).toBeVisible()}
  expect((await page.request.get('/orientation/service/channel?channelId='+channel.id)).status()).toBe(403);
- await login(page,'casey@example.invalid');await page.goto('/orientation/thread?id='+card.id);await expect(page.getByRole('heading',{name:'Not found',exact:true})).toBeVisible();
+ await login(page,'drew@example.invalid');await page.goto('/orientation/thread?id='+card.id);await expect(page.getByRole('heading',{name:'Not found',exact:true})).toBeVisible();
  expect((await page.request.get('/orientation/service/thread?assignmentId='+card.id)).status()).toBe(404);
 });

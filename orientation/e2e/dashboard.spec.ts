@@ -113,7 +113,7 @@ test('learner refused; unrelated trainer cannot discover or open trainees',async
  await login(page);const visible=await cards(page);expect(visible.length).toBeGreaterThan(0);
  await login(page,'maya@example.invalid');await page.goto('/orientation/dashboard');
  await expect(page.getByRole('heading',{name:'Not found',exact:true})).toBeVisible();
- await login(page,'casey@example.invalid');const scoped=await cards(page);expect(scoped).toHaveLength(0);
+ await login(page,'drew@example.invalid');const scoped=await cards(page);expect(scoped).toHaveLength(0);
  await page.goto('/orientation/dashboard');
  await expect(page.getByText('Opening board…',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:/^0\s*All cards$/})).toBeVisible();
