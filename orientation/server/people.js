@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {recheckOwner} from './access.js';
+import {newHireVersion,pinNewHires} from './new-hires.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
 
@@ -144,7 +145,8 @@ async function queue(client,selected,protectedEmail,alreadyLocked=false){
   return {queued:queued.rowCount};
 }
 
-export async function people(db,actor,input,config){
+// `newHire` is the version brand-new imported accounts start on (new-hires.js).
+export async function people(db,actor,input,config,{newHire=newHireVersion()}={}){
   requireValue(actor?.manager===true&&normalize(actor.email),403,forbidden);
   const action=input?.action;
   requireValue(['preview','import','invite'].includes(action),400,'Choose a people action.');
@@ -168,6 +170,7 @@ export async function people(db,actor,input,config){
       [fresh.map(r=>r.email),fresh.map(r=>r.name||null)]);
     requireValue(inserted.rowCount===fresh.length,409,stale);
     const {queued}=await queue(client,fresh.map(r=>r.email),protectedEmail,true);
+    await pinNewHires(client,fresh.map(r=>r.email),{version:newHire,actorEmail:actor.email});
     return {created:inserted.rowCount,queued};
   });
 }
