@@ -43,6 +43,34 @@ export async function requireDisposable(db){
   if(rows.length!==1||!['staging','test'].includes(rows[0].kind))refuse('This database is not marked staging or test. Database tools only run on disposable databases.');
   return rows[0].kind;
 }
+// The production tools (db:migrate:production, course:load:production,
+// course:assign:production) are the only way a tool reaches the real database.
+// A person runs them from their own terminal: never inside a Vercel build or
+// function, never through ORIENTATION_DATABASE_URL or a fallback, and only with
+// --confirm-host repeating the host of ORIENTATION_PRODUCTION_DATABASE_URL.
+// Refusals name variables and flags, never their values.
+const confirmedTargets=new WeakSet();
+const insideVercel=env=>['VERCEL','VERCEL_ENV','VERCEL_REGION','VERCEL_URL','AWS_LAMBDA_FUNCTION_NAME'].some(name=>env[name]);
+export function productionToolTarget(env=process.env,argv=process.argv.slice(2)){
+  if(insideVercel(env))refuse('Production tools run from a person\'s terminal, never inside Vercel. Unset VERCEL and VERCEL_* before running.');
+  const url=env.ORIENTATION_PRODUCTION_DATABASE_URL||refuse('Set ORIENTATION_PRODUCTION_DATABASE_URL to the production database URL.');
+  let host;
+  try{host=new URL(url).hostname.toLowerCase()}catch{refuse('ORIENTATION_PRODUCTION_DATABASE_URL is not a database URL.')}
+  if(!/^postgres(ql)?:$/.test(new URL(url).protocol)||!host)refuse('ORIENTATION_PRODUCTION_DATABASE_URL is not a postgres:// URL with a host.');
+  const flags=argv.filter(arg=>arg.startsWith('--confirm-host='));
+  if(flags.length!==1)refuse('Add --confirm-host=<host of ORIENTATION_PRODUCTION_DATABASE_URL> once to confirm the production database.');
+  if(flags[0].slice('--confirm-host='.length).trim().toLowerCase()!==host)
+    refuse('--confirm-host does not match the host of ORIENTATION_PRODUCTION_DATABASE_URL. Nothing was changed.');
+  const target=Object.freeze({url,host});
+  confirmedTargets.add(target);
+  return target;
+}
+// Only a target returned by productionToolTarget passes, so no caller can build
+// its way past the disposable-database guard with a plain object.
+export function requireConfirmedProduction(target){
+  if(!confirmedTargets.has(target))refuse('This database was not confirmed with --confirm-host. Database tools only run on databases marked staging or test.');
+  return target;
+}
 export async function disposableDatabase(db){
   try{await requireDisposable(db);return true}catch(error){if(error.code==='ORIENTATION_ENVIRONMENT')return false;throw error}
 }

@@ -7,31 +7,15 @@
 // It refuses a source inside this checkout, any database not marked staging,
 // and production settings. It prints counts and durations only, never course
 // text, file names from the source or link paths.
-import {execFile} from 'node:child_process';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {promisify} from 'node:util';
 import pg from 'pg';
 import {assignVersion,writeVersion} from '../orientation/server/course-versions.js';
 import {requireDisposable,toolDatabaseUrl} from '../orientation/server/environment.js';
 import {localObjectStore} from '../orientation/server/object-store.js';
+import {probe,remux} from '../staging/ffmpeg.mjs';
 import {buildPrivateCourse,courseSummary} from '../staging/private-course.mjs';
 import {requireOutsideCheckout} from '../staging/paths.mjs';
 import {loadStagingEnv} from '../staging/up.mjs';
 import {stagingPeople} from '../staging/synthetic.mjs';
-
-const run=promisify(execFile);
-const probe=async path=>Number((await run('ffprobe',['-v','error','-show_entries','format=duration','-of','csv=p=0',path])).stdout);
-// Moves the index to the front without re-encoding, so every frame stays as it was.
-async function remux(path){
-  const work=await mkdtemp(join(tmpdir(),'course-remux-'));
-  try{
-    const out=join(work,'clip.mp4');
-    await run('ffmpeg',['-hide_banner','-loglevel','error','-y','-i',path,'-c','copy','-movflags','+faststart',out]);
-    return await readFile(out);
-  }finally{await rm(work,{recursive:true,force:true})}
-}
 
 let pool;
 try{

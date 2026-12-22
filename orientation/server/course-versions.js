@@ -67,20 +67,24 @@ export async function setVersionStatus(db,{version,status,by=null,reason}){
 // Pins a person to a version. A draft can be assigned only on a staging or test
 // database, so a draft never reaches a real learner. Assigning the same version
 // again writes nothing.
-export async function assignVersion(db,{personId,version,by=null,reason}){
+export async function assignVersion(db,args){
+  requireValue(validUuid(args?.personId),400,'Choose a person.');
+  return transaction(db,client=>pinPerson(client,args));
+}
+// The same pin inside the caller's open transaction, so a new account and its
+// pin commit together (see new-hires.js).
+export async function pinPerson(client,{personId,version,by=null,reason}){
   requireValue(validUuid(personId),400,'Choose a person.');
-  return transaction(db,async client=>{
-    await client.query('SELECT pg_advisory_xact_lock($1,hashtext($2))',[versionLock,personId]);
-    const status=await versionStatus(client,version);
-    requireValue(status,404,'Course version not found.');
-    requireValue(status!=='disabled',409,'This course version is disabled.');
-    if(status==='draft')await requireDisposable(client);
-    const pinned=(await client.query('SELECT version FROM orientation.course_assignments WHERE person_id=$1 ORDER BY id DESC LIMIT 1',[personId])).rows[0];
-    if(pinned?.version===version)return {personId,version,written:0};
-    await client.query('INSERT INTO orientation.course_assignments(person_id,version,assigned_by,reason) VALUES ($1,$2,$3,$4)',
-      [personId,version,by,reasonText(reason)]);
-    return {personId,version,written:1};
-  });
+  await client.query('SELECT pg_advisory_xact_lock($1,hashtext($2))',[versionLock,personId]);
+  const status=await versionStatus(client,version);
+  requireValue(status,404,'Course version not found.');
+  requireValue(status!=='disabled',409,'This course version is disabled.');
+  if(status==='draft')await requireDisposable(client);
+  const pinned=(await client.query('SELECT version FROM orientation.course_assignments WHERE person_id=$1 ORDER BY id DESC LIMIT 1',[personId])).rows[0];
+  if(pinned?.version===version)return {personId,version,written:0};
+  await client.query('INSERT INTO orientation.course_assignments(person_id,version,assigned_by,reason) VALUES ($1,$2,$3,$4)',
+    [personId,version,by,reasonText(reason)]);
+  return {personId,version,written:1};
 }
 
 // The version the person signing in as `email` is pinned to, or null for

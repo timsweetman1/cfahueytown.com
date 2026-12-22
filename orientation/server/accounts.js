@@ -1,6 +1,7 @@
 import {randomUUID,randomBytes,timingSafeEqual,scrypt as derive} from 'node:crypto';
 import {promisify} from 'node:util';
 import {accessFor,legacyAccess,recheckOwner} from './access.js';
+import {newHireVersion,pinNewHires} from './new-hires.js';
 import {hasPeople} from './persons.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
@@ -74,7 +75,8 @@ export async function activate(db,input,config) {
     return session(client,email);
   });
 }
-export async function manage(db,actor,input,config) {
+// `newHire` is the version a brand-new account starts on (new-hires.js).
+export async function manage(db,actor,input,config,{newHire=newHireVersion()}={}) {
   const email=normalize(input.email),action=input.action;
   requireValue(validEmail(email),400,'Enter a valid learner email.');
   requireValue(!config.managers.some(m=>m.addressHash===digest(email)),403,'Manager accounts cannot be changed here.');
@@ -95,11 +97,13 @@ export async function manage(db,actor,input,config) {
     }
     const token=secret(), key=emailInvite?null:digest(token);
     if(action==='invite'||action==='resend') {
+      const created=action==='invite'&&!(await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1',[email])).rowCount;
       const changed=await client.query(`INSERT INTO orientation.accounts AS a(email,invite_hash,invite_expires)
         VALUES($1,$2,now()+interval '7 days') ON CONFLICT(email) DO UPDATE SET invite_hash=$2,
         invite_expires=excluded.invite_expires,active=true,password_hash=NULL
         WHERE NOT a.manager AND (NOT a.active OR a.password_hash IS NULL) RETURNING email`,[email,key]);
       requireValue(changed.rowCount,409,'This learner already has a password. Use Reset password if needed.');
+      if(created)await pinNewHires(client,[email],{version:newHire,actorEmail:actor.email});
     }else{
       const changed=await client.query(action==='revoke'
         ?'UPDATE orientation.accounts SET active=false,invite_hash=NULL,invite_expires=NULL,password_hash=NULL WHERE email=$1 AND NOT manager'
