@@ -1,14 +1,18 @@
 {
-  "expires": "2026-12-09T17:28:41.354897+00:00",
-  "importHash": "c0f9b901ab85029ae1e305bfdf7f40f99c5e3c0d0301db3158a8bef30fdef5db",
+  "expires": "2026-12-29T02:53:51.588+00:00",
+  "importHash": "db211621f7b189af7818e48c3bc8131d2e75dd99178f4b482d63b927fae3387e",
   "managers": [
     {
-      "addressHash": "7e7b4dbe0b87769ffa66bd620f94ffc5f98436fe689cfd6df8cedd3bcb9fb19c",
-      "tokenHash": "5bd0e1cb42fa12dff8103a50e5dd34a3f0ca794f3ecf6e6cf3b3fc0d819c889c"
+      "addressHash": "4f182449fdb1251f756b1932890808da0b9b0df2b30a9681fd59c4fba800ed5d",
+      "tokenHash": "7aad00dd57ddc9b4a739d383b66ca4f26b3925fd296d09398b6d34fb3039b619"
     },
     {
-      "addressHash": "39add95693648dffe514ac76a83176822335f9724ac713d1d1c9978f4817615b",
-      "tokenHash": "5630335e81d84079e58a60874261a962e21518322ce02d26659da8fb8d80ca67"
+      "addressHash": "a69f4602024a94bbd00ee28f24afd65a109a98b1556ddc3a38806c537a89fc6f",
+      "tokenHash": "f4e24198d3cf542c452bc012684d10fb411e078d935bcd3ddac44f01805601d9"
+    },
+    {
+      "addressHash": "2cb40fe2a8a86d901d04c756ca753da156339163e6e360c9bb35665fc7182871",
+      "tokenHash": "82714a0b5470bf93ddbd3260a38ee30c8261bd71733d6f7e84b832b11e760404"
     }
   ],
   "files": {
