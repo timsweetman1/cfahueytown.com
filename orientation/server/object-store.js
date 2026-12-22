@@ -9,7 +9,7 @@ import {dirname,join,resolve} from 'node:path';
 // same put and signedUrl over a private Vercel Blob store, once Tim creates one.
 export const defaultTtl=300;
 const maxTtl=3600;
-const types={mp4:'video/mp4',vtt:'text/vtt; charset=utf-8',mp3:'audio/mpeg',webp:'image/webp',json:'application/json'};
+const types={mp4:'video/mp4',vtt:'text/vtt; charset=utf-8',mp3:'audio/mpeg',webp:'image/webp',png:'image/png',jpg:'image/jpeg',json:'application/json'};
 const keyPattern=new RegExp(`^[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\\.(?:${Object.keys(types).join('|')})$`);
 
 function storeError(status,message){const error=new Error(message);error.status=status;return error}

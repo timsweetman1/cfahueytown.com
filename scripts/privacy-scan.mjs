@@ -20,6 +20,11 @@ import {join,relative} from 'node:path';
 const root=new URL('..',import.meta.url).pathname;
 const localDenylist='.privacy-denylist';
 const mediaExtension=/\.(mp4|m4v|mov|m4a|mp3|aac|wav|webm|ogg|oga|flac|vtt|srt)$/i;
+// Course photos live only in the private source. The site's own logos and app
+// icons sit under assets/ and the repo root; an image anywhere in the app,
+// staging, scripts, docs or the app's build output is a finding.
+const imageExtension=/\.(png|jpe?g|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
+const courseArea=/^(orientation|staging|scripts|docs|api|public\/orientation-ui)\//;
 // Reserved for documentation by RFC 2606 / RFC 6761.
 const reservedDomain=/(^|\.)example\.(invalid|com)$/i;
 const address=/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.+[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
@@ -41,6 +46,17 @@ export function mediaSignature(bytes){
   if(ascii(0,3)==='ID3'||(bytes[0]===0xff&&(bytes[1]&0xe0)===0xe0&&bytes.length>2&&bytes[2]!==0xff))return 'MPEG audio';
   if(ascii(0,4)==='OggS')return 'Ogg container';
   if(ascii(0,6)==='WEBVTT')return 'WebVTT captions';
+  return null;
+}
+
+// Image bytes, whatever the file is called.
+export function imageSignature(bytes){
+  const ascii=(start,end)=>bytes.subarray(start,end).toString('latin1');
+  if(bytes.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))return 'PNG image';
+  if(bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return 'JPEG image';
+  if(ascii(0,4)==='RIFF'&&ascii(8,12)==='WEBP')return 'WebP image';
+  if(ascii(0,6)==='GIF87a'||ascii(0,6)==='GIF89a')return 'GIF image';
+  if(ascii(4,8)==='ftyp'&&/^(avif|heic|heix|mif1)$/.test(ascii(8,12)))return 'AVIF/HEIC image';
   return null;
 }
 
@@ -74,6 +90,10 @@ function walk(dir){
 export function scanFile(name,bytes,rules){
   const findings=[];
   if(mediaExtension.test(name))findings.push(`${name}: media file extension`);
+  if(courseArea.test(name)){
+    const image=imageExtension.test(name)?'image file extension':imageSignature(bytes)&&`${imageSignature(bytes)} content`;
+    if(image)findings.push(`${name}: ${image} in app code, which takes course photos only from the private source`);
+  }
   const media=mediaSignature(bytes);
   if(media)findings.push(`${name}: ${media} content`);
   const hash=sha256(bytes);
