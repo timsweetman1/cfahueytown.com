@@ -14,12 +14,15 @@
     "staging:seed": "node staging/with-env.mjs seed",
     "staging:start": "node staging/with-env.mjs start",
     "budget": "node orientation/scripts/bundle-budget.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "staging:reset": "bash staging/reset.sh",
+    "staging:redeploy": "bash staging/redeploy.sh"
   },
   "dependencies": {
     "pg": "8.23.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@electric-sql/pglite": "0.6.3",
     "@playwright/test": "^1.66.0",
     "esbuild": "0.28.0",

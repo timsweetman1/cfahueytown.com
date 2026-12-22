@@ -21,6 +21,11 @@ export const stagingPeople=[
     grant:{role:'trainer',scope:{kind:'area',key:'kitchen'}},summary:'Trains in the kitchen. Not one of Maya\'s trainers.'},
   {email:'maya@example.invalid',name:'Maya Learner',label:'Learner',role:'learner',
     summary:'A new team member starting orientation.'},
+  // Pinned to no course version, so the owner can assign one (a draft, say) and
+  // walk it without disturbing Maya. Stays after Maya: code that wants "the
+  // seeded learner" takes the first learner here.
+  {email:'casey@example.invalid',name:'Casey Learner',label:'Course reviewer',role:'learner',
+    summary:'A new team member with no course assigned yet. The owner assigns one to review it.'},
 ];
 
 const ends=[6,15,24,28,35,42];

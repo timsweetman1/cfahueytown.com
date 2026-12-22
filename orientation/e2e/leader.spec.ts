@@ -6,11 +6,11 @@ import {homedir} from 'node:os';
 test('leader coverage decisions and trainer navigation',async({page},info)=>{
  await login(page,'riley@example.invalid');await expect(page.getByRole('heading',{name:'Leader coverage'})).toBeVisible();
  let data=await (await page.request.get('/orientation/service/coverage')).json();
- let card=data.assignments.find((a:any)=>a.person.name==='Casey Trainer');
+ let card=data.assignments.find((a:any)=>a.person.name==='Drew Trainer');
  if(!card){
-  const source=data.assignments[0],person=source.trainers.find((t:any)=>t.name==='Casey Trainer');
+  const source=data.assignments[0],person=source.trainers.find((t:any)=>t.name==='Drew Trainer');
   expect((await page.request.post('/orientation/service/assign',{headers,data:{commandId:crypto.randomUUID(),action:'create',personId:person.id,station:source.station.id}})).ok()).toBe(true);
-  data=await (await page.request.get('/orientation/service/coverage')).json();card=data.assignments.find((a:any)=>a.person.name==='Casey Trainer');
+  data=await (await page.request.get('/orientation/service/coverage')).json();card=data.assignments.find((a:any)=>a.person.name==='Drew Trainer');
  }
  for(const step of card.steps)expect((await page.request.post('/orientation/service/observe',{headers,data:{commandId:crypto.randomUUID(),assignmentId:card.id,step:step.key,level:3}})).ok()).toBe(true);
  await page.reload();const item=page.locator(`[data-assignment="${card.id}"]`);

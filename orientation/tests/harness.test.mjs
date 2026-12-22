@@ -66,7 +66,7 @@ for(const engine of ['pglite','postgres']){
     const store=objectStore(t);
     const result=await seed(db,{store,clips:false});
     assert.deepEqual({accounts:result.accounts,grants:result.grants,roles:result.roles,release:result.release},
-      {accounts:7,grants:stagingPeople.filter(p=>p.grant).length,roles:7,release:1});
+      {accounts:stagingPeople.length,grants:stagingPeople.filter(p=>p.grant).length,roles:stagingPeople.length,release:1});
     // D3: the synthetic board, published (11 lanes, 3 templates, 10 checklists and 11 stations; the
     // restricted card and its 2 checklists stay drafts), and Maya's three assignments with four trainer places.
     assert.deepEqual({...result.training,templates:result.training.templates>0},{templates:true,published:35,assignments:3,staff:4});

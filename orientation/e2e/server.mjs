@@ -13,11 +13,11 @@ await markDisposable(db,'staging');
 await migrate(db);
 await seed(db);
 await ownerFixture(db);
-await db.query("INSERT INTO orientation.accounts(email,display_name) VALUES ('casey@example.invalid','Casey Trainer')");
+await db.query("INSERT INTO orientation.accounts(email,display_name) VALUES ('drew@example.invalid','Drew Trainer')");
 await db.query(`INSERT INTO orientation.grants(person_id,role,scope_kind,scope_key,granted_by,reason)
  SELECT l.person_id,'trainer','area','front-of-house',o.person_id,'Synthetic e2e fixture'
- FROM orientation.logins l,orientation.logins o WHERE l.email='casey@example.invalid' AND o.email='owner@example.invalid'`);
-await db.query("INSERT INTO staging.role_logins(email,label,role,summary,position) VALUES ('casey@example.invalid','Unrelated trainer','trainer','Synthetic unrelated trainer',99)");
+ FROM orientation.logins l,orientation.logins o WHERE l.email='drew@example.invalid' AND o.email='owner@example.invalid'`);
+await db.query("INSERT INTO staging.role_logins(email,label,role,summary,position) VALUES ('drew@example.invalid','Unrelated trainer','trainer','Synthetic unrelated trainer',99)");
 const fixture=await learnerFixture(db);
 const {server}=createStagingServer({getDb:async()=>db,store:fixture.store,mailIntervalMs:0});
 const [handle]=server.listeners('request');
