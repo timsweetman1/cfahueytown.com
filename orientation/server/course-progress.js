@@ -13,22 +13,22 @@ export async function stepsReached(db,email,key){
 }
 
 // Both courses validate their own material and lock the account before writing.
-export async function recordStep(client,email,key,total,input,{pinned=false,passed,response,answer,explanation}){
+export async function recordStep(client,email,key,total,input,{pinnedVersion=null,passed,response,answer,explanation}){
   // A fresh statement after the lock sees the winning submission. Check the
   // pin, cursor and saved grade in one snapshot, resolving login aliases once.
-  const people=pinned||await hasPeople(client);
+  const people=pinnedVersion||await hasPeople(client);
   const owned='email=ANY(aliases.emails)';
   const {rows:[row]}=await client.query(`WITH aliases AS MATERIALIZED (
       SELECT ${people?'orientation.person_emails($1)':'ARRAY[$1::text]'} AS emails)
-    SELECT (${position(owned)}) AS pos,prior.*${pinned?',pin.version,pin.status':''}
-    FROM aliases ${pinned?`CROSS JOIN (${currentPin}) pin`:''}
+    SELECT (${position(owned)}) AS pos,prior.*${pinnedVersion?',pin.version,pin.status,pin."cycleKey"':''}
+    FROM aliases ${pinnedVersion?`CROSS JOIN (${currentPin}) pin`:''}
     LEFT JOIN LATERAL (
       SELECT step,passed,response FROM orientation.activity
       WHERE ${owned} AND version=$2 AND (request_id=$3 OR step=$4)
       ORDER BY (request_id=$3) DESC,at,request_id LIMIT 1
     ) prior ON true`,[email,key,input.id,input.step]);
-  if(pinned){
-    requireValue(row?.version===key&&(input.cycleKey??key)===key
+  if(pinnedVersion){
+    requireValue(row?.version===pinnedVersion&&row.cycleKey===key&&(input.cycleKey??pinnedVersion)===key
       &&(row.status!=='draft'||await disposableDatabase(client)),409,'Your assignment changed. Reopen orientation.');
     requireValue(row.status!=='disabled',409,'This course is paused. Your progress is saved.');
   }

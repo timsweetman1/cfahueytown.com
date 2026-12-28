@@ -1,3 +1,12 @@
 .round-info,.round-receipt{background:#e5f2ed;color:#133e35;border-radius:14px;padding:1rem;margin:0 0 1rem;overflow-wrap:anywhere}
 .round-receipt p{margin:.5rem 0}.round-receipt details{margin:1rem 0}
 @media print{body:has(.round-receipt) :is(header,aside,button,.headlinks){display:none!important}body:has(.round-receipt) .layout{display:block} .round-receipt details>*{display:block}}
+.shift-plan {margin:24px 0 16px;overflow-wrap:anywhere;color:#112f43;border-top:1px solid #cdd9dd;padding-top:24px}
+.shift-plan h2 {font-size:clamp(1.55rem,4vw,2rem);font-weight:700;max-width:28em}
+.shift-plan ol {list-style:none;padding:0;counter-reset:action;max-width:46rem}
+.shift-plan li {counter-increment:action;position:relative;padding:12px 0 14px 48px;break-inside:avoid}
+.shift-plan li:before {content:counter(action);left:0;top:9px;position:absolute;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#fcecef;color:#ae112d;font-weight:700}
+.shift-plan h3 {font:700 1.05rem/1.35 system-ui,sans-serif;letter-spacing:0;margin:0}
+.shift-plan li p {margin:5px 0 0;color:#334d60}
+.shift-plan .signature-note {padding:16px 18px;background:#eef5f8;border-radius:12px;font-size:.94rem;break-inside:avoid}
+@media print{.shift-plan{display:none}}

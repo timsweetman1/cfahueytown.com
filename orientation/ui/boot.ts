@@ -8,7 +8,7 @@ async function open(route:'start'|'course'){
  if(!response.ok)throw Error(data.error||'Please try again.');
  const {user,course}=data;
  if(course){
-  const video=course.paused||course.steps.some((s:any)=>s.kind==='film'||s.kind==='lesson');
+  const video=course.paused||course.steps.some((s:any)=>s.kind==='film'||s.kind==='lesson'||s.kind==='card');
   const player=video?import('./video-course'):import('./course');
   const step=course.steps[course.initial];
   if(!course.paused&&(step?.kind==='film'||step?.kind==='lesson')){
@@ -55,7 +55,7 @@ async function open(route:'start'|'course'){
 // Hide the outgoing DOM before any history snapshot; revalidate restored pages.
 window.addEventListener('pagehide',()=>{document.getElementById('app')!.replaceChildren()});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
-window.addEventListener('storage',event=>{if(event.key==='orientation-signout'){sessionStorage.removeItem('orientation-training-queue');document.getElementById('app')!.replaceChildren();location.replace('/orientation/start')}});
+window.addEventListener('storage',event=>{if(event.key==='orientation-signout'){sessionStorage.removeItem('orientation-training-queue');Object.keys(sessionStorage).filter(k=>k.startsWith('orientation-player-')).forEach(k=>sessionStorage.removeItem(k));document.getElementById('app')!.replaceChildren();location.replace('/orientation/start')}});
 // Avoid touching invitation fragments and skip the import and denial routes.
 const initial=['/orientation/start','/orientation/course'].includes(path)
  ?{path,promise:open(path.endsWith('/course')?'course':'start').catch(error=>({error}))}:undefined;

@@ -1,9 +1,9 @@
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 
 type Service = (op:string,input?:object)=>Promise<any>;
 type Row = {
   email:string; name:string; active:boolean; manager:boolean; enrolled:boolean; staged:boolean;
-  progress:number; total:number; pinned:boolean; missedSteps:number[]; retries:number|string; updated:string|null; email_sent:string|null;
+  progress:number; total:number; pinned:boolean; paused?:boolean; missedSteps:number[]; retries:number|string; updated:string|null; email_sent:string|null;
   email_requested:string|null; invite_expires:string|null; cycle:number; cycleKey:string;
   completed_at:string|null; previous_completed_at:string|null; assigned_at:string|null;
 };
@@ -22,7 +22,7 @@ const labels = {
 type Filter = keyof typeof labels;
 type Single = 'invite'|'resend'|'reset'|'revoke';
 type Action = Single|'bulkInvite'|'recertify';
-type Panel = {kind:'add'}|{kind:'history'; person:Row}|{kind:'confirm'; action:Action; people:Row[]};
+type Panel = {kind:'add'; upload?:boolean}|{kind:'history'; person:Row}|{kind:'confirm'; action:Action; people:Row[]};
 const start='/orientation/start';
 const central = new Intl.DateTimeFormat('en-US',{
   timeZone:'America/Chicago', year:'numeric',month:'short',day:'numeric',
@@ -42,12 +42,13 @@ function state(r:Row):Filter {
 function status(r:Row){
   const stage=state(r);
   if(stage==='invited')return r.email_sent?'Setup email sent':r.email_requested?'Email queued':'Invited';
-  if(stage==='complete')return 'Completed and acknowledged';
+  if(stage==='complete')return r.completed_at?'Completed and acknowledged':'Receipt unavailable';
+  if(r.paused)return 'Course paused';
   if(stage==='manager')return 'Manager';
   return labels[stage];
 }
 const canStageInvite=(r:Row)=>r.active&&!r.manager&&r.staged&&!r.enrolled;
-const canRepeat=(r:Row)=>!r.pinned&&r.active&&r.enrolled&&state(r)==='complete' && !!r.completed_at && !!r.cycleKey;
+const canRepeat=(r:Row)=>!r.paused&&r.active&&r.enrolled&&state(r)==='complete' && !!r.completed_at && !!r.cycleKey;
 const keyFor=(r:Row)=>JSON.stringify([r.email,r.cycleKey]);
 const csvField=(value:string)=>'"'+value.replaceAll('"','""')+'"';
 function download(filename:string, rows:unknown[][]) {
@@ -73,7 +74,8 @@ function exportRoster(people:Row[]){
 }
 function Modal({title,close,busy,children}:{title:string;close:()=>void;busy:boolean;children:ReactNode}){
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
+  // Close while the dialog is attached so focus returns to its opener.
+  useLayoutEffect(()=>{
     const d=dialog.current!;
     d.showModal();
     return ()=>d.close();
@@ -120,10 +122,10 @@ function History({call,person}:{call:Service;person:Row}){
   </>;
 }
 type Commit=(job:()=>Promise<string>, focus?:Filter)=>void;
-function AddPeople({call,rows,busy,commit,selectMatches}:{
-  call:Service;rows:Row[];busy:boolean;commit:Commit;selectMatches:(people:Row[])=>void;
+function AddPeople({call,rows,busy,commit,selectMatches,upload}:{
+  call:Service;rows:Row[];busy:boolean;upload?:boolean;commit:Commit;selectMatches:(people:Row[])=>void;
 }){
-  const [mode,setMode]=useState<'one'|'file'>('one');
+  const [mode,setMode]=useState<'one'|'file'>(upload?'file':'one');
   const [email,setEmail]=useState(''),[name,setName]=useState('');
   const [file,setFile]=useState<File|null>(null);
   const [pending,setPending]=useState(false),[error,setError]=useState('');
@@ -217,6 +219,7 @@ function Learner({row:r,busy,selected,toggle,open}:{
     </div>
     <div className="rec-metrics">
       <strong>Cycle {r.cycle||1} · {r.progress} / {r.total} steps</strong>
+      {state(r)==='complete'&&!repeat&&<small>{r.paused?'Repeat assignment unavailable while this course is paused.':'Check the saved receipt before assigning another round.'}</small>}
       <progress aria-label={'Course progress for '+r.email} value={r.progress} max={r.total}/>
       <small>Incorrect answers · {r.retries}</small>
       {r.missedSteps.length>0&&<small>Missed checkpoint steps {r.missedSteps.join(', ')}</small>}
@@ -247,7 +250,13 @@ function Learner({row:r,busy,selected,toggle,open}:{
 }
 export default function Records({call}:{signOut:()=>void;call:Service}){
   const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0);
-  const [filter,setFilter]=useState<Filter>('all'),[search,setSearch]=useState('');
+  const params=new URLSearchParams(location.search);
+  const statusParam=params.get('status')||'all';
+  const [filter,setFilter]=useState<Filter>(()=>Object.hasOwn(labels,statusParam)?statusParam as Filter:'all');
+  const [search,setSearch]=useState('');
+  // Manager shortcuts can only open a blank preview. Queries never select or write accounts.
+  const shortcut=useRef(params.get('add'));
+  const addButton=useRef<HTMLButtonElement>(null);
   const [selected,setSelected]=useState<Set<string>>(new Set());
   const [panel,setPanel]=useState<Panel|null>(null),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState(''),[error,setError]=useState(''),[stale,setStale]=useState(false);
@@ -266,6 +275,15 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
     }
   }
   useEffect(()=>{refresh();return ()=>{sequence.current++}},[]);
+  useEffect(()=>{
+    if(!total||stale||!shortcut.current)return;
+    const request=shortcut.current;
+    shortcut.current=null;
+    if(request==='one'||request==='csv'){
+      addButton.current?.focus();
+      open({kind:'add',upload:request==='csv'});
+    }
+  },[total,stale]);
   const waiting=rows.some(r=>r.active&&!r.enrolled&&r.email_requested&&!r.email_sent&&Date.parse(r.invite_expires||'')>Date.now());
   useEffect(()=>{
     if(!waiting||busy||panel)return;
@@ -348,14 +366,15 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
   return <main className="rec">
     <link rel="stylesheet" href={RECORDS_STYLES}/>
     <div className="rec-between">
-      <a href="/orientation/owner">← Owner view</a>
-      <button className="text-button" disabled={busy} onClick={copyLink}>Copy sign-in link</button>
+      <a href="/orientation/owner">Manager home</a>
+      <button className="text-button" disabled={busy} onClick={copyLink} aria-describedby="rec-link-help">Copy sign-in link</button>
     </div>
+    <p id="rec-link-help" className="rec-muted">Use this link for existing passwords. First-time learners need their personal setup email.</p>
     {manualLink&&<label>Copy this link for learners with passwords
       <input readOnly value={manualLink} onFocus={e=>e.target.select()}/></label>}
     <div className="rec-between rec-title">
       <div><p className="eyebrow">Orientation manager</p><h1>Learner records</h1></div>
-      <button disabled={inactive} className="primary" onClick={()=>open({kind:'add'})}>+ Add people</button>
+      <button ref={addButton} disabled={inactive} className="primary" onClick={()=>open({kind:'add'})}>+ Add people</button>
     </div>
     <div tabIndex={-1} ref={feedback} className="rec-result">
       {notice&&<p role="status">{notice}</p>}
@@ -381,6 +400,10 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
           <button disabled={inactive||!visible.length} onClick={()=>exportRoster(visible)}>Download CSV ({visible.length})</button>
         </div>
       </div>
+      {filter==='expired'&&<p className="rec-guidance">Check the email address first. Under Actions, choose Resend setup email to review the replacement before sending.</p>}
+      {filter==='invited'&&<p className="rec-guidance">These learners still need to create a password. A sent email does not confirm delivery.</p>}
+      {filter==='complete'&&<p className="rec-guidance">Select learners to repeat the full course. Previous receipts stay in History. You’ll review names before assigning.</p>}
+      {filter==='recert'&&<p className="rec-guidance">These learners can return with their current password. Share the sign-in link to remind them.</p>}
       <div className="rec-between rec-count">
         <span role="status">{total?'Showing '+visible.length+' of '+rows.length:stale?'Roster unavailable':'Loading roster…'}</span>
         <span>All dates in Central time</span>
@@ -393,7 +416,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
             <input type="checkbox" checked={picked.length===g.rows.length} disabled={inactive||g.rows.length>500}
               ref={el=>{if(el)el.indeterminate=picked.length>0&&picked.length<g.rows.length}}
               onChange={e=>choose(g.rows,e.target.checked)}/>
-            {g.rows.length===1?'Select 1 eligible learner':'Select all '+g.rows.length+' '+g.label}
+            {g.rows.length===1?'Select 1 learner for '+(g.action==='recertify'?'recertification':'invitation'):'Select all '+g.rows.length+' '+g.label}
           </label>
           <button disabled={inactive||!picked.length||picked.length>500} onClick={()=>open({kind:'confirm',action:g.action,people:picked})}>
             {g.verb} ({picked.length})
@@ -410,7 +433,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
     <p className="rec-muted">Completion confirms orientation acknowledgment only. Collect official handbook signatures in Workstream and confirm station readiness with a trainer.</p>
     {panel&&<Modal close={()=>setPanel(null)} busy={busy}
       title={panel.kind==='add'?'Add people':panel.kind==='history'?'Orientation history':actions[panel.action].name}>
-      {panel.kind==='add'?<AddPeople call={call} rows={rows} busy={busy} commit={commit}
+      {panel.kind==='add'?<AddPeople call={call} rows={rows} upload={panel.upload} busy={busy} commit={commit}
         selectMatches={people=>{changeFilter('complete');setSelected(new Set(people.map(keyFor)));setPanel(null);
           setNotice('Selected '+people.length+' matched completions. Check the names before assigning again.');showResult()}}/>:
         panel.kind==='history'?<History call={call} person={panel.person}/>:<>

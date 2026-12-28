@@ -24,7 +24,7 @@ html:not([data-keyboard]) h1[tabindex="-1"]:focus{outline:none}
 body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 /* Full-screen Reels stage. video-course.tsx sets .reels from a capability query (narrow or coarse pointer), live on rotate. */
 html:has(.reels),body:has(.reels){overflow:hidden;overscroll-behavior:none;background:#000}
-body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.learner:has(.reels){margin:0;padding:0}
+body:has(.reels) :is(header,.learner-identity){display:none}.learner:has(.reels){margin:0;padding:0}
 .sheet.reels{position:fixed;inset:0;z-index:5;height:100vh;height:100svh;height:100dvh;display:flex;flex-direction:column;justify-content:flex-end;padding:0;border:0;border-radius:0;background:#000;color:#fff;overscroll-behavior:contain}
 .reels .media-transcript{position:absolute;inset:0;display:block}.reels .clip-frame{position:absolute;inset:0}
 .reels .reel{position:absolute;inset:0;width:auto;aspect-ratio:auto;margin:0;border-radius:0;background:#000}
@@ -58,7 +58,7 @@ body:has(.reels) :is(header,.messages-link,.learner-identity){display:none}.lear
 
 /* Checkpoints are ordinary, scrollable questions, separate from the video stage. */
 html:has(.checkpoint-card),body:has(.checkpoint-card){overflow:hidden;overscroll-behavior:none;background:white}
-body:has(.checkpoint-card) :is(header,.messages-link,.learner-identity){display:none}
+body:has(.checkpoint-card) :is(header,.learner-identity){display:none}
 .learner:has(.checkpoint-card){margin:0;padding:0}
 .checkpoint-card{position:fixed;inset:0;z-index:5;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere;border:0;border-radius:0;padding:calc(env(safe-area-inset-top,0px) + 24px) max(22px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom,0px) + 24px) max(22px,env(safe-area-inset-left))}
 .checkpoint-card>*{max-width:580px;margin-inline:auto}
@@ -78,3 +78,51 @@ body:has(.checkpoint-card) :is(header,.messages-link,.learner-identity){display:
 .answers strong{display:block;margin-top:3px;font-size:14px}
 .answer-result .feedback{margin:0 0 16px;padding:14px 16px;background:var(--cream-deep);line-height:1.45}
 @media(max-height:480px){.checkpoint-card{padding-top:calc(env(safe-area-inset-top,0px) + 10px)}.checkpoint-top{align-items:center;padding-bottom:10px}.checkpoint-top h1{font-size:26px}.checkpoint-card .checkpoint{margin-top:14px}.checkpoint-card h2{margin-bottom:10px;font-size:20px}}
+
+/* Lesson entry and transcript controls */
+.course-header{gap:12px;flex-wrap:wrap}
+.course-header .headlinks>*{display:inline-flex;align-items:center;min-height:40px;text-underline-offset:3px}
+@media(max-width:560px){
+ .course-header{padding:4px 16px}
+ .course-header .headlinks{gap:0;flex-direction:column;align-items:end}
+ .course-header .brand{gap:4px}
+ .course-header .brand span{padding-left:10px}
+}
+.course-start{max-width:610px;border-top:5px solid var(--dark-red)}
+.course-start h1{margin:8px 0 14px}
+.course-next{background:var(--cream);border-radius:12px;padding:16px 18px;margin:24px 0}
+.course-next p{margin:4px 0 0;overflow-wrap:anywhere}
+.course-actions,.reading-actions{display:grid;gap:10px}
+.course-actions button,.reading-actions button,.lesson-recovery button{min-height:48px;border-color:var(--dark-red);color:var(--dark-red);font-weight:600}
+.course-actions .primary,.reading-actions .primary,.save-error .primary{background:var(--dark-red);color:white}
+.reel-rail{justify-items:end}
+.learner .read-lesson{font:bold 13px/1 system-ui;width:90px}
+.reels:has(.transcript.open) .reel-close{visibility:hidden}
+.learner .reel-rail{pointer-events:none}
+.learner .reel-rail button{pointer-events:auto}
+@media(max-height:460px){.sheet:not(.reels) .reel-rail{top:32px;gap:6px}}
+.reels .transcript.open{padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));max-height:82%}
+.reels .clip-frame[inert]{opacity:.4}
+.reels .sheet-close{width:44px;height:44px;z-index:1}
+.reading-note{font-size:15px;font-weight:600;color:var(--dark-red)}
+.reading-actions{background:white;padding-top:12px}
+.learner .transcript,.lesson-card{overflow-wrap:anywhere}
+.lesson-card img{display:block;max-width:100%;height:auto;max-height:440px;object-fit:contain}
+.lesson-card p{white-space:pre-wrap}
+.lesson-recovery{margin:10px 0;padding:16px;border-radius:12px;background:var(--cream)}
+.lesson-recovery p{margin:0 0 12px}
+.reels .clip-loading{display:grid;place-items:center;position:absolute;inset:0}
+.save-error{display:grid;gap:10px}
+.reels .save-error{padding:14px;margin-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.reels .save-error .primary:focus-visible{outline-color:var(--charcoal)}
+@media(max-width:400px){.course-actions button{padding-inline:10px;font-size:16px}.course-next{margin:16px 0;padding:12px}}
+@media(max-width:360px){
+ .learner:has(.course-start){margin-top:6px;padding-inline:12px}
+ .learner:has(.course-start) .learner-identity{margin:8px 0}
+ .course-start .sheet{padding:16px}
+ .course-start h1{font-size:26px;margin:6px 0 10px}
+ .course-start p:not(.eyebrow){font-size:16px;line-height:1.4;margin:8px 0}
+ .course-start .course-next{margin:12px 0}
+ .course-start .course-next p{margin:0}
+}
+@media(max-height:470px){.reading-actions{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.reels .transcript.open{max-height:95%}}

@@ -56,6 +56,8 @@ test('resume keeps the right second, blocked play stays on the clip',async({page
  await page.addInitScript(()=>{HTMLMediaElement.prototype.play=()=>Promise.reject(new DOMException('Synthetic rejection'))});
  await page.reload();await resume(page);
  await expect(page.getByRole('button',{name:'Play video',exact:true})).toBeVisible();
+ await expect(page.locator('video')).toHaveJSProperty('autoplay',false);
+ await expect(page.locator('video')).toHaveJSProperty('paused',true);
  await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBe(60);expect(await reached(page)).toBe(0);
 });
 async function stories(page:Page,capture=false){
@@ -171,7 +173,9 @@ test('capture two synthetic story taps',async({page,browser},info)=>{
  test.skip(info.project.name!=='390');await activate(page);await pause(page);
  const context=await browser.newContext({...iphone,baseURL:'http://127.0.0.1:8796',storageState:await page.context().storageState()});
  await context.addInitScript(()=>{sessionStorage.setItem('orientation-open-course','1');localStorage.setItem('orientation-stories-hint','1')});
- const p=await context.newPage();await p.goto('/orientation');await expect(title(p)).toHaveText('Synthetic opening film');await pause(p);
+ const p=await context.newPage();await p.goto('/orientation');
+ await p.getByRole('button',{name:'Watch quietly with captions'}).click();
+ await expect(title(p)).toHaveText('Synthetic opening film');await pause(p);
  // Enlarge the capture surface while keeping the phone's CSS viewport and touch coordinates.
  const cdp=await context.newCDPSession(p);
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:iphone.deviceScaleFactor,mobile:true,scale:2});
@@ -183,4 +187,56 @@ test('capture two synthetic story taps',async({page,browser},info)=>{
  await p.waitForTimeout(400);await p.touchscreen.tap(700,600);await expect(title(p)).toHaveText('Synthetic lesson 1');await pause(p);
  await p.waitForTimeout(400);await p.touchscreen.tap(700,600);await expect(title(p)).toHaveText('Synthetic lesson 2');await pause(p);await p.waitForTimeout(400);
  await p.screencast.stop();await context.close();
+});
+
+test('opening the transcript pauses a playing clip and ignores a queued end event',async({page},info)=>{
+ if(info.project.name==='390')await page.setViewportSize({width:320,height:568});
+ await activate(page,undefined,true);
+ const v=page.locator('video'),read=page.getByRole('button',{name:'Transcript',exact:true});
+ await expect(v).toHaveJSProperty('muted',false);
+ await expect(v).toHaveJSProperty('paused',false);
+ const transcript=page.getByRole('region',{name:'Transcript'});
+ await read.click();
+ await expect(transcript).toBeFocused();
+ await expect(v).toHaveJSProperty('paused',true);
+ await v.evaluate(v=>v.dispatchEvent(new Event('ended')));
+ await expect(transcript).toBeInViewport();
+ await expect(title(page)).toHaveText('Synthetic opening film');
+ expect(await reached(page)).toBe(0);
+ await page.keyboard.press('Escape');
+ await expect(read).toBeFocused();await expect(v).toHaveJSProperty('paused',true);
+ await read.press('Enter');
+ await transcript.getByRole('button',{name:'Resume video'}).click();
+ await expect(v).toHaveJSProperty('paused',false);
+ await read.click();
+ await expect(v).toHaveJSProperty('paused',true);
+ if(info.project.name==='390'){
+  await expect(page.getByRole('button',{name:'Next clip'})).toHaveCount(0);
+  await mkdir(evidence,{recursive:true});
+  await page.screenshot({path:join(evidence,'transcript-320.png'),animations:'disabled'});
+ }
+ await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await expect(title(page)).toHaveText('Synthetic lesson 1');
+ expect(await reached(page)).toBe(1);
+});
+
+test('a pinned text card shows its instructions without loading a clip or placeholder notes',async({page})=>{
+ await activate(page);
+ await pause(page);
+ // Simulate a past manifest on the same synthetic account, without touching its saved version.
+ await page.route('**/orientation/service/state?open=start',async route=>{
+  const response=await route.fetch(),data=await response.json();
+  data.course.steps[0]={kind:'card',step:0,module:0,title:'Practice card',body:'Practice the first task with your trainer.',placeholder:{type:'photo',note:'For editors only'}};
+  await route.fulfill({response,json:data});
+ });
+ const requests:string[]=[];
+ page.on('request',request=>{if(request.url().includes('/service/media?'))requests.push(request.url())});
+ await page.goto('/orientation/start');await resume(page);
+ await expect(page.getByRole('region',{name:'Practice card'})).toContainText('Practice the first task with your trainer.');
+ await expect(page.getByText('For editors only')).toHaveCount(0);
+ await expect(page.locator('video')).toHaveCount(0);
+ expect(requests).toEqual([]);
+ await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await expect(title(page)).toHaveText('Synthetic lesson 1');
+ expect(await reached(page)).toBe(1);
 });

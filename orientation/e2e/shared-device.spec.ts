@@ -27,7 +27,7 @@ test('C05 switch account clears learner screens through history, refresh and reo
  const reopened=await context.newPage();await reopened.goto(url);
  await expect(reopened.locator('.learner-identity')).toHaveText('riley@example.invalid');
  await expect(reopened.locator('body')).not.toContainText('maya@example.invalid');
- await expect(reopened.getByRole('heading',{level:1})).toHaveText('Welcome back');
- await resume(reopened);
+ await expect(reopened.getByRole('heading',{level:1})).toHaveText('Welcome to Hueytown');
+ await reopened.getByRole('button',{name:'Watch quietly with captions'}).click();
  await expect(reopened.getByRole('heading',{level:1})).toHaveText('Synthetic opening film');
 });

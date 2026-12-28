@@ -45,8 +45,8 @@ test('shell, client navigation and browser history',async({page},testInfo)=>{
   await page.goForward();
   await expect(heading).toHaveText('Learner records');
   await expect(heading).toBeFocused();
-  await page.getByRole('link',{name:'Owner view'}).click();
-  await expect(heading).toHaveText('Owner view');
+  await page.getByRole('link',{name:'Manager home'}).click();
+  await expect(heading).toHaveText('Manager home');
   await page.getByRole('link',{name:'My orientation'}).click();
   await expect(heading).toHaveText('Synthetic lesson 1');
   await expect(heading).toBeFocused();

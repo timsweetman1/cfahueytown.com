@@ -24,7 +24,7 @@ export async function versionedMedia(db,email,pin,query,store,now=()=>Date.now()
   const step=pin.manifest.steps[index];
   const kind=kinds.has(query.kind)?query.kind:null;
   requireValue(kind&&carries(step,kind),...unavailable);
-  requireValue(index<=await stepsReached(db,email,pin.version),403,'Finish the earlier steps first.');
+  requireValue(index<=await stepsReached(db,email,pin.cycleKey),403,'Finish the earlier steps first.');
   if(kind==='clip'||kind==='image'){
     requireValue(store,503,kind==='clip'?'Video is not available yet. Use the transcript for now.':'Photos are not available yet.');
     const expires=new Date(Math.floor(now()/1000)*1000+linkSeconds*1000).toISOString();

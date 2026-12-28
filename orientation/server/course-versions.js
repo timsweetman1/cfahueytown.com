@@ -1,4 +1,4 @@
-import {currentPin,evidence,hasVersions} from './cycles.js';
+import {currentPin,evidence,hasVersions,versionLock} from './cycles.js';
 import {recordStep,stepsReached} from './course-progress.js';
 import {disposableDatabase,requireDisposable} from './environment.js';
 import {manifestHash,publicCourse,sha256,validateManifest} from './manifest.js';
@@ -6,10 +6,7 @@ import {hasPeople} from './persons.js';
 import {transaction} from './transaction.js';
 import {reasonText,requireValue,validUuid} from './values.js';
 
-// Course versions beside 2026-11-16.1. A version's activity rows use the bare
-// version name as their key, which has no dot, so they never mix with the
-// original course or its recertification rounds.
-const versionLock=61723095;
+// Initial activity uses the bare release name. Repeats use their own activity keys.
 function versionError(message){const error=new Error(message);error.code='ORIENTATION_COURSE_VERSION';return error}
 
 // Only immutable version content is shared in process, one manifest per pool.
@@ -92,13 +89,13 @@ export async function pinPerson(client,{personId,version,by=null,reason}){
 export async function pinnedVersion(db,email){
   if(!await hasPeople(db)||!await hasVersions(db))return null;
   const cached=manifests.get(db);
-  const {rows:[row]}=await db.query(`SELECT pin.version,pin.status,v.manifest_sha256,
+  const {rows:[row]}=await db.query(`SELECT pin.version,pin.status,pin.cycle,pin."cycleKey",v.manifest_sha256,
       CASE WHEN v.manifest_sha256=$2 AND v.version=$3 THEN NULL ELSE v.manifest END AS manifest
     FROM (${currentPin}) pin JOIN orientation.course_versions v ON v.version=pin.version`,[email,cached?.hash,cached?.version]);
   if(!row)return null;
   if(row.status==='draft'&&!await disposableDatabase(db))return null;
   if(row.manifest)manifests.set(db,{version:row.version,hash:row.manifest_sha256,manifest:row.manifest});
-  return {version:row.version,status:row.status,manifest:row.manifest??cached.manifest};
+  return {version:row.version,status:row.status,cycle:row.cycle,cycleKey:row.cycleKey,manifest:row.manifest??cached.manifest};
 }
 
 export {stepsReached};
@@ -107,9 +104,9 @@ export {stepsReached};
 // and every record, and shows a pause instead of steps.
 export async function versionedCourse(db,email,pin){
   const total=pin.manifest.steps.length;
-  const initial=await stepsReached(db,email,pin.version);
-  const signoff=initial===total?await evidence(db,email,pin.version,total):null;
-  const base={version:pin.version,cycle:1,cycleKey:pin.version,initial,signoff,total,status:pin.status};
+  const initial=await stepsReached(db,email,pin.cycleKey);
+  const signoff=initial===total?await evidence(db,email,pin.cycleKey,total):null;
+  const base={version:pin.version,cycle:pin.cycle,cycleKey:pin.cycleKey,initial,signoff,total,status:pin.status};
   if(pin.status==='disabled')return {...base,steps:[],names:[],ack:[],paused:true};
   return {...publicCourse(pin.manifest),...base};
 }
@@ -132,8 +129,8 @@ export async function versionedProgress(db,email,pin,input){
   return transaction(db,async client=>{
     const locked=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active FOR UPDATE',[email]);
     requireValue(locked.rowCount,401,'Sign in again to continue.');
-    return recordStep(client,email,pin.version,total,input,{
-      pinned:true,passed,response,answer:step.kind==='quiz'?step.answer:undefined,explanation
+    return recordStep(client,email,pin.cycleKey,total,input,{
+      pinnedVersion:pin.version,passed,response,answer:step.kind==='quiz'?step.answer:undefined,explanation
     });
   });
 }

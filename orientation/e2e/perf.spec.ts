@@ -26,7 +26,7 @@ for(const stale of [false,true]){
  });
 }
 
-test('Signing in on an already open page also prepares Resume',async({page})=>{
+test('Signing in on an already open page prepares the first lesson without autoplay',async({page})=>{
  await activate(page);
  const {user}=await (await page.request.get('/orientation/service/state')).json();
  await page.reload();
@@ -42,7 +42,7 @@ test('Signing in on an already open page also prepares Resume',async({page})=>{
  await expect(page.locator('.resume-home button').first()).toBeVisible();
  await expect.poll(()=>grants).toBe(1);
  await expect(page.locator('video')).toHaveCount(0);
- await resume(page);
+ await page.getByRole('button',{name:'Watch quietly with captions'}).click();
  await expect(page.locator('video')).toHaveJSProperty('paused',false);
  expect(grants).toBe(1);
 });

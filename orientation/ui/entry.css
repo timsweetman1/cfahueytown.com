@@ -1,0 +1,55 @@
+.entry {
+  --ink:#112f43;--edge:#647581;--action:#c01230;
+  width:min(100% - 32px,470px);margin:clamp(12px,4vh,42px) auto;
+  color:var(--ink);padding-bottom:env(safe-area-inset-bottom);
+}
+.entry-intro {display:flex;gap:14px;align-items:flex-start;background:#fcecef;border-radius:20px;padding:20px}
+.welcome-mark {flex:none;color:var(--action);width:42px;height:42px}
+.entry .eyebrow {font-size:.74rem;color:var(--action);margin:0 0 4px}
+.entry-greeting {font:700 clamp(1.35rem,5vw,2rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:0}
+.entry-note {font-size:.96rem;line-height:1.45;margin:.6rem 0 0}
+.entry-form {padding:24px 5px 0}
+.entry h1 {font-size:clamp(1.6rem,3.3vw,2.25rem);margin-bottom:18px}
+.entry .fields {gap:12px}
+.entry .fields,.entry .fields>* {min-width:0}
+.entry label {font-weight:600;font-size:.94rem}
+.entry input {border-color:var(--edge);min-height:46px;min-width:0;font-size:1rem;font-weight:400;border-radius:9px;background:white;color:var(--ink)}
+.entry .password-row {display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:34px}
+.entry .show-password {color:var(--action);font-size:.9rem;font-weight:700;background:transparent;border:0;padding:0 5px 0 12px;min-height:38px;text-decoration:underline;text-underline-offset:3px}
+.entry #password-help {display:block;margin-top:4px;font-size:.88rem}
+.entry .primary {background:var(--action);border-color:var(--action);min-height:50px;font-size:1rem;padding:10px 12px}
+.entry .primary:hover:not(:disabled) {background:#8f0b22}
+.entry .notice {margin:2px 0;padding:12px;color:#842038;overflow-wrap:anywhere;border-radius:4px}
+.entry footer {margin-top:17px;text-align:center;color:#415462;font-size:.9rem}
+.manager-entry {--action:#123e57}
+.manager-entry .entry-intro {background:#e6f0f4}
+.manager-entry .primary:hover:not(:disabled) {background:#0d2f42}
+@media(max-width:550px){
+  body:has(.entry)>#app>header {padding:5px 18px}
+  .entry-intro {padding:16px;display:block;position:relative}
+  .welcome-mark {width:31px;height:31px;position:absolute;right:13px;top:11px}
+  .entry .eyebrow {padding-right:30px;font-size:.68rem}
+  .entry-greeting {font-size:1.32rem}
+  .entry-note {font-size:.9rem;line-height:1.36;margin-top:.4rem}
+  .entry-form {padding:18px 1px 0}
+  .entry h1 {font-size:1.55rem;margin-bottom:14px}
+  .entry .fields {gap:8px}
+}
+@media(max-height:640px) and (max-width:550px){
+  .entry {margin:10px auto;width:calc(100% - 24px)}
+  .entry-intro {padding:12px 14px;border-radius:14px}
+  .entry-form {padding-top:14px}
+  .entry h1 {margin-bottom:9px}
+  .entry input {padding:7px 10px}
+  .entry footer {margin-top:11px}
+}
+@media(min-width:890px){
+  .entry {display:grid;grid-template-columns:.96fr 1fr;gap:clamp(36px,5vw,66px);align-items:stretch;width:min(90%,970px);margin:clamp(36px,9vh,120px) auto;box-shadow:0 12px 42px #112f430c;overflow:hidden;border-radius:26px;background:white;border:1px solid #e2e4e5}
+  .entry-intro {padding:clamp(32px,4vw,54px);flex-direction:column;justify-content:center;border-radius:0;background:linear-gradient(143deg,#fff2f3,#fae6e9)}
+  .manager-entry .entry-intro {background:linear-gradient(143deg,#edf6fa,#dcecf3)}
+  .entry-greeting {font-size:clamp(2.3rem,4.2vw,3.1rem);margin:13px 0 18px}
+  .entry-note {font-size:1.04rem;line-height:1.5}
+  .welcome-mark {width:68px;height:68px;margin-left:-6px}
+  .entry-form {padding:50px clamp(36px,4vw,60px) 50px 0;align-self:center;min-width:0}
+  .entry h1 {font-size:2rem}
+}
