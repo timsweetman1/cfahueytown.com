@@ -1,8 +1,9 @@
 "use client";
 import {CheckpointChoices,PhoneCheckpoint,holdCorrect,usePhoneLayout,type Feedback} from './checkpoint';
 import SlideVisual from "./slide-visual";
-import {useState,useRef,useEffect} from "react";
+import {useState,useRef,useEffect,lazy,Suspense} from "react";
 import type {Step,Slide} from "./types";
+const FirstShiftPlan=lazy(()=>import('./first-shift-plan'));
 function content(slide:Slide){
  const lines=slide.display.slice(2);
  if(slide.id==="01")return <p className="lead">{lines[0]}</p>;
@@ -10,8 +11,8 @@ function content(slide:Slide){
  return lines.map((x,i)=>x===x.toUpperCase()&&x.length<50?<p className="eyebrow" key={i}>{x}</p>:<p key={i}>{x}</p>);
 }
 type Signoff={receipt:string,completed_at:string,acknowledgments:string[]};
-type Props={email:string,cycle:number,cycleKey:string,version:string,signoff:Signoff|null,steps:Step[],names:string[],ack:string[],initial:number,owner:boolean,onLogout:()=>void};
-export default function Course({email,steps,names,ack,initial,owner,onLogout,cycle,cycleKey,version,signoff}:Props){
+type Props={email:string,displayName?:string,shiftPlan?:{title:string;detail:string}[],cycle:number,cycleKey:string,version:string,signoff:Signoff|null,steps:Step[],names:string[],ack:string[],initial:number};
+export default function Course({email,displayName,shiftPlan,steps,names,ack,initial,cycle,cycleKey,version,signoff}:Props){
  const [proof,setProof]=useState(signoff);
  const repeat=cycle>1,phone=usePhoneLayout();
  const [home,setHome]=useState(false);
@@ -45,7 +46,7 @@ export default function Course({email,steps,names,ack,initial,owner,onLogout,cyc
    }catch{message("Your progress could not be saved. Check your connection and try again.");}finally{setBusy(false);}
  }
  const module=step?.module??5;
- return <><header><div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div><div className="headlinks">{owner&&<a href="/orientation/records">Learner records</a>}<button className="text-button" onClick={onLogout}>Not you? Switch account</button></div></header>
+ return <>
  {home?<main className="learner"><article className="sheet resume-home"><h1>Welcome back</h1>
   <p>Next: {step.kind==='quiz'?step.prompt:names[module]}</p><button className="primary" onClick={()=>setHome(false)}>Resume</button></article></main>
  :phone&&step?.kind==='quiz'&&(pos===cursor||feedback)&&!stale?<main className="learner">
@@ -55,7 +56,7 @@ export default function Course({email,steps,names,ack,initial,owner,onLogout,cyc
  </main>:<main className="layout"><aside><div className="asidehead"><p className="eyebrow">Team member orientation</p><h2>{repeat?'Recertification · '+cycle:'Your first shift'}</h2><div className="progress"><i style={{width:percent+"%"}}/></div><small>{percent}% complete</small></div><nav aria-label="Course sections">{names.map((n,i)=><button key={n} disabled={busy||starts[i]>cursor} aria-current={i===module?"step":undefined} onClick={()=>go(starts[i])}><span>{String(i+1).padStart(2,"0")}</span>{n}{cursor>=(starts[i+1]??steps.length)&&<em>✓</em>}</button>)}</nav></aside>
  <section className="lesson" aria-label="Course player">
  {stale&&<div className="round-info" role="alert">This assignment changed. <button onClick={()=>location.reload()}>Reopen orientation</button></div>}
- {repeat&&step&&<div className="round-info">Recertification · Round {cycle}. Complete every section and sign again. Your earlier record is saved.</div>}{step?<><div className="kicker"><span>{names[module]}</span><span>{slide?"Slide "+Number(slide.id)+" of 42":step.kind==="quiz"?"Checkpoint "+(module+1)+" of 6":"Acknowledgment"}</span></div>
+ {repeat&&step&&<div className="round-info">Recertification · Round {cycle}. Complete every section and sign again. Your earlier record is saved.</div>}{step?<><div className="kicker"><span>{names[module]}</span><span>{slide?"Milestone "+(module+1)+" of "+names.length:step.kind==="quiz"?"Checkpoint "+(module+1)+" of 6":"Acknowledgment"}</span></div>
  <article key={pos}>{slide&&<SlideVisual id={slide.id} title={slide.title}/>}
  <div className="sheet"><p className="eyebrow">{question?"Practice scenario":step.kind==="quiz"?"Question "+(step.question+1)+" of 3":step.kind==="finish"?"Course completion":slide?.id==="01"?"Welcome to the team":"Team member orientation"}</p>
  <h1 tabIndex={-1} ref={title}>{slide?.title??(step.kind==="quiz"?step.prompt:repeat?"Your new acknowledgment":"Before your first shift")}</h1>
@@ -65,7 +66,7 @@ export default function Course({email,steps,names,ack,initial,owner,onLogout,cyc
    disabled={busy||stale||pos<cursor||!!msg} onChoose={choose}/>:
   question&&<fieldset><legend className="sr">Choose an answer</legend>{choices.map((c,i)=><label className="option" key={i}><input type="radio" checked={choice===i} disabled={busy} name="answer" onChange={()=>{choose(i);pendingId.current="";}}/><span>{c}</span></label>)}</fieldset>}
  {step.kind==="finish"&&<fieldset><legend>Check each statement to record your dated orientation acknowledgment.</legend>{ack.map((x,i)=><label className="option" key={x}><input type="checkbox" checked={pos<cursor||checks[i]} disabled={busy||pos<cursor} onChange={e=>check(checks.map((old,j)=>i===j?e.target.checked:old))}/>{x}</label>)}</fieldset>}
- {slide&&<div className="voice"><div><span className="eyebrow">Listen to Tim</span><audio key={slide.id} ref={player} controls preload="metadata" src={"/orientation/service/media?file=slide-"+slide.id+".mp3"} onPlay={()=>sound(true)} onPause={e=>{if(!e.currentTarget.ended)sound(false)}} onError={()=>message("Audio is unavailable. You can still use the transcript below.")}/></div><details><summary>Read transcript</summary><p>{slide.body}</p></details></div>}
+ {slide&&<div className="voice"><div><span className="eyebrow">Listen to Tim</span><audio key={slide.id} ref={player} controls preload="metadata" src={"/orientation/service/media?file=slide-"+slide.id+".mp3"} onPlay={()=>sound(true)} onPause={e=>{if(!e.currentTarget.ended)sound(false)}} onError={()=>message("Audio is unavailable. You can still use the transcript below.")}/></div><details onToggle={e=>{if(e.currentTarget.open){player.current?.pause();sound(false)}}}><summary>Read transcript</summary><p>{slide.body}</p></details></div>}
  </div></article><div className="controls"><button disabled={!pos||busy} onClick={()=>go(pos-1)}>← Back</button>
  {!feedback?.passed&&<button className="primary" onClick={()=>advance()} disabled={busy||stale||pos>=cursor&&((choices.length>0&&choice===null)||(step.kind==="finish"&&!checks.every(Boolean)))}>
   {feedback?"Next":busy?"Saving…":step.kind==="finish"?(pos<cursor?"View receipt →":"Sign and finish →"):step.kind==="quiz"&&pos===cursor?"Check answer →":"Continue →"}</button>}
@@ -75,5 +76,5 @@ export default function Course({email,steps,names,ack,initial,owner,onLogout,cyc
  <p>{new Date(proof.completed_at).toLocaleString('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'})} Central</p>
  <p>Receipt {proof.receipt}</p>{proof.acknowledgments?.length>0&&<details><summary>What I acknowledged</summary><ul>{proof.acknowledgments.map((a,i)=><li key={i}>{a}</li>)}</ul></details>}
  <button onClick={()=>window.print()}>Print or save receipt</button></div>}
- <p>{repeat?'Ask your shift leader about any expectations you want to review.':'Bring your questions to your host and confirm your first shift, entrance and trainer.'}</p><p>Handbook signing in Workstream and station clearance are separate.</p><button onClick={()=>go(0)}>Review the course</button></article>}</section></main>}</>
+ <Suspense fallback={<p>Opening your shift plan…</p>}><FirstShiftPlan cycle={cycle} email={email} displayName={displayName} shiftPlan={shiftPlan}/></Suspense><button onClick={()=>go(0)}>Review the course</button></article>}</section></main>}</>
 }

@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {recheckOwner} from './access.js';
 import {hasPeople,ownedBy,personSince} from './persons.js';
+import {disposableDatabase} from './environment.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
 
@@ -12,9 +13,23 @@ export async function hasVersions(db){
   return row.ready;
 }
 
-export const currentPin=`SELECT ca.version,st.status FROM orientation.logins l
-  JOIN LATERAL (SELECT version FROM orientation.course_assignments a WHERE a.person_id=l.person_id ORDER BY a.id DESC LIMIT 1) ca ON true
-  JOIN LATERAL (SELECT status FROM orientation.course_version_status s WHERE s.version=ca.version ORDER BY s.id DESC LIMIT 1) st ON true
+// The material version stays fixed. Only the activity key changes on a new
+// attempt. Resolve both together for the player, progress writes and media.
+export const versionLock=61723095;
+const latestPin=person=>`SELECT ca.version,ca.assigned_at,v.steps,st.status
+  FROM (SELECT version,assigned_at FROM orientation.course_assignments
+    WHERE person_id=${person} ORDER BY id DESC LIMIT 1) ca
+  JOIN orientation.course_versions v USING(version)
+  JOIN LATERAL (SELECT status FROM orientation.course_version_status s
+    WHERE s.version=ca.version ORDER BY s.id DESC LIMIT 1) st ON true`;
+const latestRound=(owned,version)=>`SELECT cycle,activity_key,assigned_at
+  FROM orientation.recertifications WHERE ${owned} AND course_version=${version}
+  ORDER BY cycle DESC LIMIT 1`;
+export const currentPin=`SELECT pin.version,pin.status,coalesce(rc.cycle,1) AS cycle,
+    coalesce(rc.activity_key,pin.version) AS "cycleKey"
+  FROM orientation.logins l
+  CROSS JOIN LATERAL (${latestPin('l.person_id')}) pin
+  LEFT JOIN LATERAL (${latestRound(ownedBy(true,'email','l.email'),'pin.version')}) rc ON true
   WHERE l.email=$1 AND l.valid_until IS NULL`;
 
 // The original attempt keeps its immutable release key. A repeat has its own
@@ -53,12 +68,16 @@ export async function history(db,input,version,total){
   // A released address is not a learner any more: its person is found under
   // the address they sign in with now.
   const people=await hasPeople(db),owned=ownedBy(people,'email','$1');
-  // A version keeps one activity key even when a person is pinned to it again.
+  // A new pin alone never creates a new attempt. Preserve the first assignment date.
   const versions=people&&await hasVersions(db)?`UNION ALL (
     SELECT DISTINCT ON (ca.version) 1,ca.version,ca.assigned_at,ca.assigned_by::text,ca.version,v.steps
     FROM orientation.logins l JOIN orientation.course_assignments ca USING(person_id)
     JOIN orientation.course_versions v USING(version)
-    WHERE l.email=$1 AND l.valid_until IS NULL ORDER BY ca.version,ca.id DESC)`:'';
+    WHERE l.email=$1 AND l.valid_until IS NULL ORDER BY ca.version,ca.id)
+    UNION ALL
+    SELECT r.cycle,r.activity_key,r.assigned_at,r.assigned_by,r.course_version,v.steps
+    FROM orientation.recertifications r JOIN orientation.course_versions v ON v.version=r.course_version
+    WHERE ${ownedBy(people,'r.email','$1')}`:'';
   const {rows}=await db.query(`WITH rounds AS (
     SELECT 1 AS cycle,$2::text AS k,${personSince(people,'$1','created_at')} AS assigned_at,NULL::text AS assigned_by,
       $2::text AS version,$3::int AS total
@@ -96,19 +115,38 @@ export async function recertify(db,actor,input,{version,total,config}){
     const locked=await client.query(`SELECT email FROM orientation.accounts WHERE email=ANY($1::text[])
       AND active AND NOT manager AND password_hash IS NOT NULL ORDER BY email FOR UPDATE`,[emails]);
     requireValue(locked.rowCount===emails.length,409,'Only active learners with a password can be reassigned. Refresh and retry.');
-    const valid=await client.query(`WITH eligible AS (
-        SELECT a.email, coalesce(rc.cycle,1) AS cycle,coalesce(rc.activity_key,$2) AS k
-        FROM orientation.accounts a LEFT JOIN LATERAL
-          (SELECT cycle,activity_key FROM orientation.recertifications WHERE ${ownedBy(people,'email','a.email')} AND course_version=$2
-           ORDER BY cycle DESC LIMIT 1) rc ON true WHERE a.email=ANY($1::text[])
+    // Serialize with pinPerson so a newly selected release cannot race a
+    // repeat of the previous one. Resolve the course in a new snapshot only
+    // after every account and pin lock has been acquired.
+    const versions=people&&await hasVersions(client);
+    if(versions)await client.query(`SELECT pg_advisory_xact_lock($1,k) FROM (
+        SELECT DISTINCT hashtext(person_id::text) AS k FROM orientation.logins
+        WHERE email=ANY($2::text[]) AND valid_until IS NULL ORDER BY k
+      ) AS locks`,[versionLock,emails]);
+    const material=versions?`SELECT a.email,coalesce(p.version,$2) AS version,
+        coalesce(p.steps,$3::int) AS total,p.status
+      FROM orientation.accounts a
+      LEFT JOIN orientation.logins l ON l.email=a.email AND l.valid_until IS NULL
+      LEFT JOIN LATERAL (${latestPin('l.person_id')}) p ON true
+      WHERE a.email=ANY($1::text[])`:
+      `SELECT email,$2::text AS version,$3::int AS total,NULL::text AS status
+       FROM orientation.accounts WHERE email=ANY($1::text[])`;
+    const valid=await client.query(`WITH material AS (${material}), eligible AS (
+        SELECT m.*,coalesce(rc.cycle,1) AS cycle,coalesce(rc.activity_key,m.version) AS k
+        FROM material m LEFT JOIN LATERAL
+          (${latestRound(ownedBy(people,'email','m.email'),'m.version')}) rc ON true
       ) SELECT * FROM eligible e WHERE EXISTS (SELECT 1 FROM orientation.activity t
-        WHERE ${ownedBy(people,'t.email','e.email')} AND t.version=e.k AND t.passed AND t.step=$3)`,[emails,version,total-1]);
+        WHERE ${ownedBy(people,'t.email','e.email')} AND t.version=e.k AND t.passed AND t.step=e.total-1)
+      ORDER BY e.email`,[emails,version,total]);
     requireValue(valid.rowCount===emails.length&&valid.rows.every(r=>wanted.get(r.email)===r.k),409,
       'The selection changed or someone has an unfinished course. Refresh and reselect completed learners.');
-    const records=valid.rows.map(r=>({email:r.email,cycle:r.cycle+1,k:version+':'+randomUUID()}));
+    requireValue(!valid.rows.some(r=>r.status==='disabled')&&
+      (!valid.rows.some(r=>r.status==='draft')||await disposableDatabase(client)),409,
+      'A selected course is unavailable. Refresh and check the selection.');
+    const records=valid.rows.map(r=>({email:r.email,version:r.version,cycle:r.cycle+1,k:r.version+':'+randomUUID()}));
     await client.query(`INSERT INTO orientation.recertifications(email,course_version,cycle,activity_key,assigned_by)
-      SELECT email,$2,cycle,k,$3 FROM jsonb_to_recordset($1::jsonb) AS r(email text,cycle int,k text)`,
-      [JSON.stringify(records),version,actor.email]);
+      SELECT email,version,cycle,k,$2 FROM jsonb_to_recordset($1::jsonb) AS r(email text,version text,cycle int,k text)`,
+      [JSON.stringify(records),actor.email]);
     return {assigned:records.length};
   });
 }
@@ -118,21 +156,27 @@ async function currentPeople(db,version,total,withStaff){
   const staff=withStaff?`,l.person_id,EXISTS (SELECT 1 FROM orientation.active_grants g
     WHERE g.person_id=l.person_id AND g.role IN ('trainer','shift_leader','admin','owner')) AS staff`:'';
   const {rows}=await db.query(`WITH pins AS (
-    SELECT DISTINCT ON (ca.person_id) ca.person_id,ca.version,ca.assigned_at,v.steps
-    FROM orientation.course_assignments ca JOIN orientation.course_versions v USING(version)
-    ORDER BY ca.person_id,ca.id DESC
+    SELECT l.person_id,p.version,p.steps,p.status,coalesce(rc.cycle,1) AS cycle,
+      coalesce(rc.activity_key,p.version) AS k,coalesce(rc.assigned_at,p.assigned_at) AS assigned_at,
+      CASE WHEN rc.cycle IS NULL THEN $1 ELSE coalesce(prev.activity_key,p.version) END AS prior_key,
+      CASE WHEN rc.cycle IS NULL THEN $2::int ELSE p.steps END AS prior_steps
+    FROM orientation.logins l CROSS JOIN LATERAL (${latestPin('l.person_id')}) p
+    LEFT JOIN LATERAL (${latestRound(ownedBy(true,'email','l.email'),'p.version')}) rc ON true
+    LEFT JOIN orientation.recertifications prev ON prev.course_version=p.version AND prev.cycle=rc.cycle-1
+      AND ${ownedBy(true,'prev.email','l.email')}
+    WHERE l.valid_until IS NULL
   ), activity AS (
     SELECT p.person_id,${activityStats},max(a.at) AS updated,
       min(a.at) FILTER(WHERE a.step=p.steps-1 AND a.passed) AS completed_at
     FROM pins p JOIN orientation.logins h USING(person_id)
-    JOIN orientation.activity a ON a.email=h.email AND a.version=p.version
+    JOIN orientation.activity a ON a.email=h.email AND a.version=p.k
     GROUP BY p.person_id
   ), prior AS (
     SELECT h.person_id,min(a.at) AS completed_at FROM orientation.activity a
     JOIN orientation.logins h ON h.email=a.email JOIN pins p USING(person_id)
-    WHERE a.version=$1 AND a.step=$2-1 AND a.passed GROUP BY h.person_id
+    WHERE a.version=p.prior_key AND a.step=p.prior_steps-1 AND a.passed GROUP BY h.person_id
   )
-  SELECT l.email,p.version AS "cycleKey",p.assigned_at,p.steps AS total,
+  SELECT l.email,p.k AS "cycleKey",p.cycle,p.status='disabled' AS paused,p.assigned_at,p.steps AS total,
     coalesce(a.progress,0) AS progress,coalesce(a.retries,0) AS retries,coalesce(a."missedSteps",'{}') AS "missedSteps",
     a.updated,a.completed_at,prior.completed_at AS previous_completed_at${staff}
   FROM orientation.logins l ${withStaff?'LEFT':''} JOIN pins p USING(person_id)
@@ -183,7 +227,7 @@ export async function roster(db,version,total,{withStaff=false}={}){
   ]);
   for(const row of rows){
     const person=byEmail.get(row.email);
-    if(person?.cycleKey)Object.assign(row,person,{cycle:1,pinned:true});
+    if(person?.cycleKey)Object.assign(row,person,{pinned:true});
     else if(withStaff&&person){row.person_id=person.person_id;row.staff=person.staff}
   }
   return rows;

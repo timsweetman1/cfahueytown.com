@@ -34,6 +34,8 @@ export async function learnerFixture(db){
   if(url.pathname==='/__e2e/setup'&&req.method==='POST'){
    const email=url.searchParams.get('email')==='riley@example.invalid'?'riley@example.invalid':'maya@example.invalid';
    await db.query('DELETE FROM orientation.activity WHERE email=$1',[email]);
+   // A prior synthetic rehearsal may have assigned a second round.
+   await db.query('DELETE FROM orientation.recertifications WHERE email=$1 AND course_version=$2',[email,videoVersion]);
    await db.query('DELETE FROM orientation.completion_alerts WHERE email=$1',[email]);
    await db.query('DELETE FROM orientation.limits');
    await manage(db,{email:'owner@example.invalid',manager:true},{email,action:'reset',delivery:'email'},{managers:[]});

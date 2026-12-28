@@ -62,11 +62,37 @@ test('A06: guests and every non-owner role are refused on records and owner page
     if(role!=='guest')await login(page,role+'@example.invalid');
     for(const path of ['records','owner']){
       await page.goto('/orientation/'+path);
-      const name=role==='guest'?'Sign in to orientation':path==='records'?'Manager access required.':'Not found';
+      const name=role==='guest'?(path==='records'?'Sign in to learner records':'Sign in to manager home'):path==='records'?'Manager access required.':'Not found';
       await expect(page.getByRole('heading',{name,exact:true}),role+' '+path).toBeVisible();
       await expect(page.locator('body')).not.toContainText(/@example\.invalid|Stalled Synthetic Learner|Expired Synthetic Invite/);
       await expect(page.locator('[data-record],[data-count],.rec-learner')).toHaveCount(0);
       await expect(page.getByRole('button',{name:'+ Add people'})).toHaveCount(0);
     }
   }
+});
+
+test('review a mixed repeat assignment, skip a paused course and cancel without mail',async({page})=>{
+  await login(page,'owner@example.invalid');
+  const rows=['recent','original','paused'].map((key,i)=>({
+    name:'Sample '+key,email:key+'@example.invalid',active:true,enrolled:true,manager:false,staged:false,
+    cycle:1,cycleKey:'sample-'+key,pinned:i!==1,paused:key==='paused',progress:3,total:3,missedSteps:[2],retries:1,
+    completed_at:'2026-06-01T12:00:00Z'
+  }));
+  const writes:string[]=[];
+  await page.route('**/orientation/service/roster',route=>route.fulfill({json:{rows,total:3}}));
+  page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/orientation/service/'))writes.push(r.url())});
+  await page.goto('/orientation/records?status=complete');
+  const paused=page.locator('.rec-learner').filter({hasText:'paused@example.invalid'});
+  await expect(paused).toContainText('Repeat assignment unavailable while this course is paused.');
+  await expect(paused.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('checkbox',{name:'Select all 2 eligible completions'}).check();
+  await page.getByRole('button',{name:'Recertify (2)'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText('No email will be sent.');
+  await expect(dialog).toContainText('recent@example.invalid');
+  await expect(dialog).toContainText('original@example.invalid');
+  await expect(dialog).not.toContainText('paused@example.invalid');
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

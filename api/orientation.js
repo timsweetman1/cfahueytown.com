@@ -1,3 +1,4 @@
+import {readShiftPlan} from '../orientation/server/shift-plan.js';
 import {ownerRead} from '../orientation/server/owner.js';
 import {adminRead} from '../orientation/server/admin.js';
 import {authorizeNotifier,completionAlerts,invitationMail,dispatchInvitation} from '../orientation/server/alerts.js';
@@ -86,8 +87,16 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       // state response small and never include a media link or an answer key.
       const open=req.query.open;
       const learner=session&&!session.manager&&!access.capabilities.has('training.observe')&&!access.capabilities.has('training.lead');
-      if(session&&(open==='course'||(open==='start'&&learner)))
-        return send(res,200,{user:session,course:await courseFor(db,user,access)});
+      if(session&&(open==='course'||(open==='start'&&learner))){
+        const [material,profile]=await Promise.all([
+          courseFor(db,user,access),
+          db.query('SELECT display_name FROM orientation.accounts WHERE email=$1',[user.email])
+        ]);
+        return send(res,200,{user:session,course:{
+          ...material,displayName:profile.rows[0]?.display_name||undefined,
+          shiftPlan:readShiftPlan(process.env.ORIENTATION_SHIFT_PLAN)
+        }});
+      }
       return send(res,200,{user:session});
     }
     requireValue(access,401,'Sign in to continue.');

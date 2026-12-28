@@ -17,12 +17,19 @@ const start=base+'/start';
 const endpoint=base+'/service/';
 async function call(op:string,input?:object){
   const response=await fetch(endpoint+op,input===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
-  const result=await response.json();
+  const result=await response.json().catch(()=>{throw Error('We couldn’t open orientation. Check your connection and try again.')});
   if(!response.ok)throw Error(result.error||'Please try again.');
   return result;
 }
-function Header({signOut}:{signOut?:()=>void}){
-  return <header><div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div>{signOut&&<button className="text-button" onClick={signOut}>Sign out</button>}</header>;
+function Header({signOut,course,owner}:{signOut?:()=>void;course?:boolean;owner?:boolean}){
+  return <header className={course?'course-header':undefined}>
+    <div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div>
+    {course?<nav className="headlinks" aria-label="Orientation account">
+      {owner&&<a href={base+'/records'}>Learner records</a>}
+      <a href={base+'/messages'}>Messages</a>
+      <button className="text-button" aria-label="Not you? Switch account" onClick={signOut}>Switch account</button>
+    </nav>:signOut&&<button className="text-button" onClick={signOut}>Sign out</button>}
+  </header>;
 }
 function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  const [user,setUser]=useState<{email:string;manager:boolean;capabilities:string[]}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
@@ -54,7 +61,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  useEffect(()=>{if(route==='import')return;
    const activation=route==='activate'&&(location.hash||sessionStorage.getItem('orientation-setup'));
    if(activation){setUser(null);return}
-   openSession().catch(e=>setError(e.message));
+   openSession().catch(()=>setError('We couldn’t open orientation. Check your connection and try again.'));
  },[]);
  async function signOut(){
   window.dispatchEvent(new Event('orientation:clear-training'));
@@ -66,14 +73,14 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  }
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
- if(user===null)return <><Header/><SignIn call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
- if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner/>:<main className="account"><h1>Not found</h1></main>}</>;
+ if(user===null)return <><Header/><SignIn route={route} call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
+ if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='admin')return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='grants.admin'||c==='templates.publish')?<Admin capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
  if(user&&(route==='messages'||route==='thread'&&!user.capabilities.some(c=>c==='training.observe'||c==='training.lead')))return <><Header signOut={signOut}/><LearnerMessages thread={route==='thread'}/></>;
  if(user&&['dashboard','coverage','today','board','assignment','inbox','thread','channels','channel','handoffs'].includes(route))return <><Header signOut={signOut}/>{(route==='coverage'?user.capabilities.includes('training.lead'):user.capabilities.some(c=>c==='training.observe'||c==='training.lead'))?<Staff route={route} email={user.email} capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
- const Player=data?.player??(data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson')||data?.paused?VideoCourse:Course);
- return data?<><p className="messages-link"><a href={base+'/messages'}>Messages</a></p><Player {...data} email={user?.email} onLogout={signOut}/></>:<main className="account"><p>Opening orientation…</p></main>;
+ const Player=data?.player??(data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson'||step.kind==='card')||data?.paused?VideoCourse:Course);
+ return data?<><Header signOut={signOut} course owner={data.owner}/><Player {...data} email={user?.email}/></>:<main className="account"><p>Opening orientation…</p></main>;
 }
 function Router(){
  const {key,route}=useRoute();

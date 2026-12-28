@@ -76,6 +76,10 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
  for(const box of await page.getByRole('checkbox').all())await box.check();
  await page.getByRole('button',{name:'Sign and finish',exact:true}).dblclick();
  await expect(page.getByRole('heading',{name:'Orientation receipt',exact:true})).toBeVisible();
+ const plan=page.getByRole('region',{name:/your first shift plan/i});
+ await expect(plan).toBeVisible();
+ await expect(plan).toContainText('Workstream');
+ await expect(plan.getByRole('listitem').first()).toBeVisible();
  const receipt=await page.getByTestId('receipt-id').innerText();
  expect(receipt).toMatch(/^[a-f0-9-]{36}$/);
  expect(Date.parse(await page.locator('time').getAttribute('datetime')||'')).toBeGreaterThan(Date.now()-120000);
@@ -86,6 +90,7 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
  }
  expect(await (await page.request.get('/__e2e/evidence')).json()).toEqual({receipts:1,events:1});
  await page.reload();await expect(page.getByTestId('receipt-id')).toHaveText(receipt);
+ await expect(plan).toBeVisible();
  await shot(page,'receipt',info.project.name);
 
  // A signed receipt still leaves all 18 misses visible to the owner.
@@ -107,6 +112,28 @@ test('A07–A09 invite, quiet lesson, resume, checkpoint recovery and dated fini
  expect(csv).toContain('"checkpoint.missed"');
  expect(csv).toContain('"synthetic-video-1","8"');
  expect(csv).not.toContain('Synthetic answer');
+
+ // Repeat from the same manager entry used on shift, without sending a new invitation.
+ await page.goto('/orientation/records?status=complete');
+ await record.getByRole('checkbox',{name:'Select maya@example.invalid for repeat orientation'}).check();
+ await page.getByRole('button',{name:'Recertify (1)',exact:true}).click();
+ const confirmation=page.getByRole('dialog',{name:'Assign full orientation again'});
+ await expect(confirmation).toContainText('No email will be sent.');
+ await confirmation.getByRole('button',{name:'Assign full orientation again (1)'}).click();
+ await expect(page.getByText('Repeat assignments · 1',{exact:false})).toBeVisible();
+ await expect(record).toContainText('Cycle 2 · 0 / 62 steps');
+ await record.getByRole('button',{name:'History',exact:true}).click();
+ const previous=round.filter({hasText:'Cycle 1'});
+ await expect(previous).toContainText(receipt);
+ await expect(previous).toContainText('Missed checkpoint steps '+missed);
+ await expect(round.filter({hasText:'Cycle 2'})).toContainText('0 of 62 steps');
+ await login(page,'maya@example.invalid');
+ await expect(page.getByRole('heading',{level:1})).toHaveText('A fresh start');
+ await expect(page.getByRole('button',{name:'Start with sound'})).toBeVisible();
+ const nextCourse=await (await page.request.get('/orientation/service/course')).json();
+ expect(nextCourse).toMatchObject({initial:0,cycle:2,version:'synthetic-video-1',signoff:null});
+ expect(nextCourse.cycleKey).not.toBe('synthetic-video-1');
+ expect(await (await page.request.get('/__e2e/evidence')).json()).toEqual({receipts:1,events:1});
 });
 
 test('blocked autoplay and failed playback keep transcript progression available',async({page})=>{

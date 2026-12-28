@@ -15,3 +15,71 @@
  .dashboard .lanes{gap:12px}.dashboard .lane{flex-basis:230px}.dashboard .board-card{margin:5px 5px 14px}.dashboard .card-link:focus{outline:3px solid #1262a3;outline-offset:4px}
  .dashboard-dock{border-left:1px solid #dddcd5;padding-left:20px;position:sticky;top:16px;max-height:75vh;overflow:auto}.dashboard-dock h1{font-size:25px}.dashboard-dock .messages{max-height:260px;overflow:auto}.dashboard-dock .comms-list{font-size:14px}.dashboard-dock textarea{min-height:75px}
 }
+
+/* Manager home shares the staff bundle but only styles its own screens. */
+.staff.manager{
+  --ink:#112f43;--quiet:#475d69;--line:#d7e0e3;
+  color:var(--ink);max-width:1192px;margin:0 auto;padding:clamp(20px,4vw,44px) clamp(14px,4vw,36px) 48px;
+  overflow-wrap:anywhere;font-size:16px;font-variant-numeric:tabular-nums
+}
+.manager :where(p,h1,h2,h3,ul){margin:0}
+.manager h1{font-size:clamp(35px,4vw,51px);margin:5px 0 0}
+.manager h2{font-size:27px;margin:0}
+.manager h3{font:700 17px/1.4 system-ui,sans-serif;letter-spacing:normal}
+.manager a,.manager summary{font-weight:650;min-height:44px;display:inline-flex;align-items:center;font-size:15px;touch-action:manipulation}
+.manager summary{display:list-item;padding:12px 0;cursor:pointer}
+.manager nav{gap:8px 12px;margin:0}
+.manager-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+.manager-head nav a,.manager-results nav a{background:white;border:1px solid #758995;text-decoration:none;color:var(--ink);border-radius:999px;padding:8px 16px;justify-content:center}
+.manager-head nav .manager-add{background:var(--dark-red);border-color:var(--dark-red);color:white}
+.manager-head a:hover,.manager-results nav a:hover,.manager-priorities a:hover small{text-decoration:underline}
+.manager [role=alert]{padding:18px;border-left:4px solid var(--dark-red);background:white;margin-bottom:20px}
+.manager-priorities{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.manager-priorities a{display:grid;align-content:center;gap:3px;background:var(--ink);color:white;border-radius:16px;padding:18px 22px;text-decoration:none}
+.manager-priorities a:first-child{background:#17425a}
+.manager-priorities span{display:flex;gap:12px;align-items:center;line-height:1.3}
+.manager-priorities strong{font:700 36px/1.2 Georgia,serif}
+.manager-priorities small{color:#e2eff5;font-size:14px;font-weight:500}
+.manager-columns{display:grid;grid-template-columns:minmax(0,2fr) minmax(282px,1fr);gap:22px;align-items:start}
+.manager-columns section{background:white;border:1px solid var(--line);border-radius:16px;padding:clamp(15px,2vw,24px)}
+.manager-columns p,.manager-results small,.manager-followup li{font-size:15px;color:var(--quiet);line-height:1.55}
+.manager-results nav{margin:16px 0 24px;gap:8px}
+.manager-results nav a{font-size:14px;padding:7px 13px;min-height:44px}
+.manager-results nav [aria-current=page]{background:var(--ink);color:white;border-color:var(--ink)}
+.manager-result-title,.manager-person,.manager-level{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.manager-result-title{margin-bottom:4px}
+.manager-results ul{padding:0;margin-top:14px;list-style:none}
+.manager-results li{padding:16px 0;border-top:1px solid var(--line)}
+.manager-results li:last-child{padding-bottom:0}
+.manager-person small{display:block}
+.manager-state{font-size:14px;font-weight:650;color:#17425a;background:#e9f2f6;border-radius:7px;padding:4px 9px}
+.manager-level,.manager-result-title span{font-size:14px;color:var(--quiet)}
+.manager-level{margin-top:10px}
+.manager-level progress{width:100%;min-width:76px;flex:1 1 86px;height:8px;accent-color:#18684d}
+.manager-results .manager-coach{font-size:14px;color:#654609;background:#fff5e2;padding:8px 12px;margin-top:8px;border-radius:8px}
+.manager-followup h2{margin-bottom:12px}
+.manager-followup h3{margin:18px 0 6px}
+.manager-followup details{border-block:1px solid var(--line);margin-top:16px}
+.manager-followup details p,.manager-followup details ul{padding:0 0 14px;list-style:none}
+.manager-followup li+li{margin-top:10px}
+.manager .manager-tools{border-top:1px solid var(--line);margin-bottom:14px;gap:4px 18px}
+@media(max-width:860px){
+  .manager-columns{display:flex;flex-direction:column;gap:0}
+  .manager-columns section{width:100%}
+  .manager-priorities a{padding:14px}
+  .manager-priorities strong{font-size:28px}
+}
+@media(max-width:630px){
+  .manager-priorities{grid-template-columns:1fr;gap:0;border-radius:13px;background:var(--ink)}
+  .manager-priorities a,.manager-priorities a:first-child{padding:12px 14px;border-radius:0;background:transparent;display:flex;justify-content:space-between;gap:12px}
+  .manager-priorities a+a{border-top:1px solid #436072}
+  .manager-priorities strong{font-size:22px;min-width:23px}
+  .manager-priorities small{max-width:43%;text-align:right;line-height:1.3}
+  .manager-priorities a:focus-visible{outline-color:white;outline-offset:-4px}
+  .manager .manager-tools{column-gap:12px}
+  .manager-tools a{font-size:14px}
+  .manager-head nav,.manager-head nav a{flex:1 1 auto}
+  .manager-head nav a{padding-inline:11px}
+  .manager-results nav a{padding-inline:10px}
+  .manager-results nav{margin:12px 0 16px}
+}

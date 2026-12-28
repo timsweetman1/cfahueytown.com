@@ -22,7 +22,7 @@ async function stylesheet(name,...sources){
   return path;
 }
 const [course,staff,records]=await Promise.all([
-  stylesheet('course','globals','receipt'),stylesheet('staff','staff/staff'),stylesheet('records','records')
+  stylesheet('course','globals','receipt','entry'),stylesheet('staff','staff/staff'),stylesheet('records','records')
 ]);
 const {metafile}=await build({
   entryPoints:{app:'orientation/ui/boot.ts'},outdir:out,bundle:true,format:'esm',splitting:true,metafile:true,
