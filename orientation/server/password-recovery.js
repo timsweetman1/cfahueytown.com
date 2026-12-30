@@ -35,14 +35,25 @@ export async function requestPasswordReset(db,input,config){
     const bootstrap=!account;
     if(account && (!account.active||!account.eligible))return null;
     if(bootstrap&&!designatedManager(email,config))return null;
+    const {rows:[previous]}=await client.query(`SELECT id,bootstrap,sent_at,
+      expires>clock_timestamp() AS valid, requested_at<=now()-interval '10 minutes' AS can_resend
+      FROM orientation.password_resets WHERE email=$1 FOR UPDATE`,[email]);
+    if(previous?.valid&&previous.bootstrap===bootstrap){
+      // Retry an unsent wake immediately. The private sender serializes jobs and
+      // records a delivery receipt. Re-mailing a live link preserves its deadline.
+      if(previous.sent_at){
+        if(!previous.can_resend)return null;
+        await client.query('UPDATE orientation.password_resets SET sent_at=NULL, requested_at=now() WHERE email=$1',[email]);
+      }
+      return {email,id:previous.id,bootstrap};
+    }
     const id=randomUUID();
-    const {rowCount}=await client.query(`INSERT INTO orientation.password_resets AS r(email,id,bootstrap,expires)
+    await client.query(`INSERT INTO orientation.password_resets(email,id,bootstrap,expires)
       VALUES ($1,$2,$3,least(now()+interval '1 hour',$4::timestamptz))
       ON CONFLICT(email) DO UPDATE SET id=excluded.id, bootstrap=excluded.bootstrap, requested_at=now(),
-        expires=excluded.expires, token_hash=NULL, sent_at=NULL
-      WHERE r.expires<=now() OR r.requested_at<=now()-interval '10 minutes'`,
+        expires=excluded.expires, token_hash=NULL, sent_at=NULL`,
       [email,id,bootstrap,bootstrap?config.expires:null]);
-    return rowCount?{email,id,bootstrap}:null;
+    return {email,id,bootstrap};
   });
 }
 

@@ -99,6 +99,8 @@ export function ForgotPassword({call}:{call:Props['call']}){
   const source=new URLSearchParams(location.search).get('from');
   const manager=source==='requests'||source==='records'||source==='owner';
   const returnPath=source==='requests'?'/orientation/records#requests':manager?'/orientation/'+source:'/orientation/start';
+  const formTitle=manager?'Set up or reset your manager password':'Set up or reset your password';
+  const sentTitle=manager?'Check your manager email':'Check your email';
   useEffect(()=>{
     const previous=document.title;
     document.title='Password help | Chick-fil-A Hueytown';
@@ -122,12 +124,12 @@ export function ForgotPassword({call}:{call:Props['call']}){
       <div>
         <p className="eyebrow">{manager?'Manager access':'Team member orientation'}</p>
         <p className="entry-greeting">Password help</p>
-        <p className="entry-note" id="entry-note">Use the email address your restaurant has on file. You can use the same link to set your first password or choose a new one.</p>
+        <p className="entry-note" id="entry-note">{manager?'Use the email address registered for your manager access.':'Use the email address your restaurant has on file.'} You can use the same link to set your first password or choose a new one.</p>
       </div>
     </section>
     <section className="entry-form">
-      <h1 ref={heading} tabIndex={-1} aria-describedby={sent?'reset-confirmation':'entry-note'}>{sent?'Check your email':'Set up or reset your password'}</h1>
-      {sent?<p id="reset-confirmation" role="status">If <strong>{email.trim()}</strong> is eligible, you’ll receive a private password link. Open it, enter this email address, and choose your password. Check your spam folder if the message is missing.</p>:
+      <h1 ref={heading} tabIndex={-1} aria-describedby={sent?'reset-confirmation':'entry-note'}>{sent?sentTitle:formTitle}</h1>
+      {sent?<p id="reset-confirmation" role="status">If <strong>{email.trim()}</strong> belongs to an approved team member or designated manager, look for “Your Chick-fil-A Hueytown orientation login” in that inbox or spam folder. Open the latest link within one hour and enter the same email address to set your password. Wait 10 minutes before requesting another email.</p>:
         <form className="fields" onSubmit={submit}>
           <label>Email address<input type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
             required maxLength={254} value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label>

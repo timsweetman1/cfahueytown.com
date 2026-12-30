@@ -4,6 +4,7 @@ import {expectAccessible,expectNoHorizontalOverflow} from './support/a11y';
 for(const entry of [
   {path:'start',link:'Forgot your password?'},
   {path:'records#requests',link:'Set up or reset your password'},
+  {path:'records',link:'Set up or reset your password'},
   {path:'owner',link:'Set up or reset your password'}
 ]){
   test(`request a private password link from ${entry.path} and return to sign in`,async({page})=>{
@@ -18,11 +19,13 @@ for(const entry of [
     });
     await page.goto('/orientation/'+entry.path);
     await page.getByRole('link',{name:entry.link}).click();
-    await expect(page.getByRole('heading',{name:'Set up or reset your password'})).toBeFocused();
+    const manager=entry.path!=='start';
+    await expect(page.getByRole('heading',{name:manager?'Set up or reset your manager password':'Set up or reset your password'})).toBeFocused();
+    if(manager)await expect(page.locator('#entry-note')).toContainText('email address registered for your manager access');
     await page.getByLabel('Email address').fill(email);
     await page.getByRole('button',{name:'Email me a password link'}).click();
-    await expect(page.getByRole('heading',{name:'Check your email'})).toBeFocused();
-    await expect(page.getByRole('status')).toContainText(`If ${email} is eligible`);
+    await expect(page.getByRole('heading',{name:manager?'Check your manager email':'Check your email'})).toBeFocused();
+    await expect(page.getByRole('status')).toContainText(`If ${email} belongs to an approved team member or designated manager`);
     expect(submissions).toBe(1);
     await expectNoHorizontalOverflow(page);
     await page.getByRole('link',{name:'Back to sign in'}).click();
@@ -42,7 +45,7 @@ test('recovery page opens directly and recovers after a failed request',async({p
   await submit.click();
   await expect(page.getByRole('alert')).toContainText('try again');
   await submit.click();
-  await expect(page.getByRole('status')).toContainText('private password link');
+  await expect(page.getByRole('status')).toContainText('Your Chick-fil-A Hueytown orientation login');
   await expectNoHorizontalOverflow(page);
   await expectAccessible(page);
 });

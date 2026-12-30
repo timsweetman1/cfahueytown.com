@@ -18,8 +18,7 @@ async function requestThroughSite(db,email){
   assert.equal(response.headers['set-cookie'],undefined);
 }
 
-async function receiveLink(db,email,id){
-  const worker=randomUUID()+randomUUID();
+async function receiveLink(db,email,id,worker=randomUUID()+randomUUID()){
   const jobs=await invitationMail(db,{action:'listInvitations'},worker);
   assert.ok(jobs.ids.includes(id));
   const {invitation}=await invitationMail(db,{action:'prepareInvitation',id},worker);
@@ -38,6 +37,64 @@ async function installPassword(db,email){
 
 const state=async(db,token)=>(await call(db,'state',{token})).body.user;
 const resetRows=async(db,email)=>(await db.query('SELECT id FROM orientation.password_resets WHERE email=$1',[email])).rows;
+
+// Advance the stored request by eleven minutes without sleeping through the
+// resend cooldown. Keep both deliveries on the same synthetic mail worker.
+async function requestResend(t){
+  const {db}=await legacyDatabase(t,{migrated:true});
+  const email='maya@example.invalid',worker=randomUUID()+randomUUID();
+  await requestThroughSite(db,email);
+  const [first]=await resetRows(db,email);
+  const {rows:[aged]}=await db.query(`UPDATE orientation.password_resets
+    SET requested_at=requested_at-interval '11 minutes',expires=expires-interval '11 minutes'
+    WHERE id=$1 RETURNING expires`,[first.id]);
+  const original=await receiveLink(db,email,first.id,worker);
+  await requestThroughSite(db,email);
+  const {rows:[pending]}=await db.query('SELECT id,expires,sent_at FROM orientation.password_resets WHERE email=$1',[email]);
+  assert.equal(pending.sent_at,null);
+  assert.deepEqual(pending.expires,aged.expires,'resending must retain the original deadline');
+  return {db,email,worker,original,pending};
+}
+
+test('the first reset email still works while a requested resend awaits delivery',async t=>{
+  const {db,email,worker,original,pending}=await requestResend(t);
+  const jobs=await invitationMail(db,{action:'listInvitations'},worker);
+  assert.ok(jobs.ids.includes(pending.id));
+  const complete=()=>call(db,'activate',{body:{email,token:original,password:newPassword}});
+  assert.equal((await complete()).status,200);
+  assert.deepEqual(await invitationMail(db,{action:'prepareInvitation',id:pending.id},worker),{invitation:null});
+  assert.equal((await complete()).status,400);
+});
+
+test('a resend delivers the same reset link until expiry, then a new request delivers a fresh link',async t=>{
+  const {db,email,worker,original,pending}=await requestResend(t);
+  const resent=await receiveLink(db,email,pending.id,worker);
+  assert.ok(resent===original,'the earlier and later emails must work interchangeably');
+  await db.query("UPDATE orientation.password_resets SET expires=now()-interval '1 minute' WHERE id=$1",[pending.id]);
+  await requestThroughSite(db,email);
+  const [replacement]=await resetRows(db,email);
+  assert.notEqual(replacement.id,pending.id);
+  const fresh=await receiveLink(db,email,replacement.id,worker);
+  assert.ok(fresh!==original,'an expired link must never become valid again');
+  const complete=token=>call(db,'activate',{body:{email,token,password:newPassword}});
+  assert.equal((await complete(original)).status,400);
+  assert.equal((await complete(fresh)).status,200);
+});
+
+test('an undelivered reset can retry immediately while a delivered reset respects the cooldown',async t=>{
+  const {db}=await legacyDatabase(t,{migrated:true});
+  const email='owner@example.invalid',worker=randomUUID()+randomUUID();
+  const request=()=>requestPasswordReset(db,{email},noManagers);
+  const first=await request();
+  const {invitation}=await invitationMail(db,{action:'prepareInvitation',id:first.id},worker);
+  const retry=await request();
+  assert.equal(retry.id,first.id);
+  const delivered=await receiveLink(db,email,retry.id,worker);
+  assert.ok(delivered===invitation.token);
+  assert.equal(await request(),null);
+  const {ids}=await invitationMail(db,{action:'listInvitations'},worker);
+  assert.ok(!ids.includes(first.id));
+});
 
 for(const [role,email] of [['manager','owner@example.invalid'],['learner','maya@example.invalid']]){
   test(`a ${role} can reset their password by email without losing existing access before use`,async t=>{
