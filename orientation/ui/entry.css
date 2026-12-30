@@ -20,6 +20,7 @@
 .entry .primary {background:var(--action);border-color:var(--action);min-height:50px;font-size:1rem;padding:10px 12px}
 .entry .primary:hover:not(:disabled) {background:#8f0b22}
 .entry .notice {margin:2px 0;padding:12px;color:#842038;overflow-wrap:anywhere;border-radius:4px}
+.entry #signup-confirmation {overflow-wrap:anywhere}
 .entry footer {margin-top:17px;text-align:center;color:#415462;font-size:.9rem}
 .manager-entry {--action:#123e57}
 .manager-entry .entry-intro {background:#e6f0f4}

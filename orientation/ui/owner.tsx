@@ -35,7 +35,37 @@ function Names({people,heading}:{people:Person[];heading:string}){
     {people.length?<ul>{people.map(r=><li key={r.email}>{r.name&&<strong>{r.name} · </strong>}{r.email}</li>)}</ul>:<p>No learners in this group.</p>}
   </details>;
 }
-export default function Owner({capabilities=[]}:{capabilities?:string[]}){
+function ReviewSignupsLink(){
+  const [count,setCount]=useState<number|null>(null);
+  useEffect(()=>{
+    let active=true,loading=false;
+    async function refresh(){
+      if(document.hidden||loading)return;
+      loading=true;
+      try{
+        const {count}=await api('signupRequests?summary=1');
+        if(active)setCount(Number.isInteger(count)&&count>=0?count:null);
+      }catch{if(active)setCount(null)}
+      finally{loading=false}
+    }
+    void refresh();
+    const timer=window.setInterval(refresh,60000);
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      active=false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[]);
+  return <span aria-live="polite" aria-atomic="true">
+    <a className={count?'manager-add':undefined} href={records+'#requests'}>
+      Review signup requests{count!==null&&' ('+count+' pending)'}
+    </a>
+  </span>;
+}
+export default function Owner({capabilities=[],canReviewSignups}:{capabilities?:string[];canReviewSignups?:boolean}){
   const [data,setData]=useState<Overview>(),[error,setError]=useState(false);
   const filter=new URLSearchParams(location.search).get('filter')||'';
   const lead=capabilities.includes('training.lead');
@@ -55,6 +85,7 @@ export default function Owner({capabilities=[]}:{capabilities?:string[]}){
         <a className="manager-add" href={records+'?add=one'}>Add a learner</a>
         <a href={records+'?add=csv'}>Import CSV</a>
         <a href={records}>Learner records</a>
+        {canReviewSignups&&<ReviewSignupsLink/>}
         <a href={records+'?status=complete'}>Plan recertification</a>
       </nav>
     </div>
@@ -107,7 +138,7 @@ export default function Owner({capabilities=[]}:{capabilities?:string[]}){
         </section>
         <section aria-label="Recovery" className="manager-followup">
           <h2>Setup and follow-up</h2>
-          <p>New learners need their personal email link to create a password. Use the sign-in link only after setup.</p>
+          <p>Share the <a href="/orientation/signup">signup form</a> with new learners. Approved learners receive a personal email link to create their password.</p>
           <a href={records+'?status=invited'}>Review pending setup</a>
           <p>Queued or sent emails don’t confirm arrival. Check for activation before resending a link.</p>
           <Names people={data.recovery.expired} heading="Expired invites"/>

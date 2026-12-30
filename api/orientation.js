@@ -8,6 +8,8 @@ import {requireCapability} from '../orientation/server/access.js';
 import {grants} from '../orientation/server/grants.js';
 import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
+import {canReviewSignups,requestAccess,reviewSignup,signupRequests} from '../orientation/server/signup.js';
+import {signupAlertMail} from '../orientation/server/signup-notification.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
@@ -35,7 +37,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={owner:'GET',admin:'GET',state:'GET',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
+    const allowed={owner:'GET',admin:'GET',state:'GET',requestAccess:'POST',signupRequests:'GET',reviewSignup:'POST',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
       // Outside a staging run these ops do not exist, and answer like any unknown op.
       ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
@@ -50,6 +52,8 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     if(op==='alerts'){
       const workerKey=authorizeNotifier(req.headers.authorization);
       const db=await getDb();
+      if(['listSignupAlerts','prepareSignupAlert','signupAlertSent'].includes(input.action))
+        return send(res,200,await signupAlertMail(db,input));
       return send(res,200,['list','sent'].includes(input.action)
         ?await completionAlerts(db,input):await invitationMail(db,input,workerKey));
     }
@@ -65,8 +69,16 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       res.setHeader('Set-Cookie',cookie(await stagingLogin(db,input)));
       return send(res,200,{ok:true});
     }
-    if(op==='login'||op==='activate'){
+    if(op==='login'||op==='activate'||op==='requestAccess'){
       const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-real-ip']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
+      if(op==='requestAccess'){
+        // Allow a new-hire class to share restaurant Wi-Fi while limiting
+        // both single-source submissions and floods from many addresses.
+        await limit(db,'signup-ip:'+ip,35);
+        await limit(db,'signup-total',120);
+        await requestAccess(db,input,config);
+        return send(res,200,{ok:true});
+      }
       await limit(db,'ip:'+ip,100);
       await limit(db,'email:'+op+':'+normalize(input.email),15);
       const session=op==='login'?await login(db,input):await activate(db,input,config);
@@ -82,7 +94,8 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     // A learner's state names no staff route and carries no staff counts.
     if(op==='state'){
       const session=access&&{email:user.email,manager:access.capabilities.has('roster.read'),
-        capabilities:[...access.capabilities].sort(),home:access.home};
+        capabilities:[...access.capabilities].sort(),home:access.home,
+        ...(canReviewSignups(user,access)?{canReviewSignups:true}:{})};
       // Only the course and learner landing routes opt in. Keep the normal
       // state response small and never include a media link or an answer key.
       const open=req.query.open;
@@ -100,6 +113,13 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       return send(res,200,{user:session});
     }
     requireValue(access,401,'Sign in to continue.');
+    if(op==='signupRequests'||op==='reviewSignup'){
+      requireValue(canReviewSignups(user,access),403,'You do not have access to review signup requests.');
+      if(op==='signupRequests')return send(res,200,await signupRequests(db,user,{summary:req.query.summary==='1'}));
+      const {invitation,...result}=await reviewSignup(db,user,input,config);
+      if(invitation)result.delivery=(await dispatchInvitation(db,invitation)).status;
+      return send(res,200,result);
+    }
     // Station training. GET ops read their parameters from the query string.
     if(Object.hasOwn(trainingOps,op))return send(res,200,await training(db,user,access,op,method==='GET'?req.query:input));
     if(op==='owner')return send(res,200,await ownerRead(db,user,access,req.query));

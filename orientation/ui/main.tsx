@@ -2,6 +2,7 @@ import {useState,useEffect,lazy,Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
 import {navigate,useRoute} from './router';
 const SignIn=lazy(()=>import('./sign-in'));
+const Signup=lazy(()=>import('./sign-in').then(module=>({default:module.Signup})));
 const Course=lazy(()=>import('./course'));
 const VideoCourse=lazy(()=>import('./video-course'));
 const LearnerMessages=lazy(()=>import('./learner-messages'));
@@ -32,7 +33,7 @@ function Header({signOut,course,owner}:{signOut?:()=>void;course?:boolean;owner?
   </header>;
 }
 function App({route}:{route:ReturnType<typeof useRoute>['route']}){
- const [user,setUser]=useState<{email:string;manager:boolean;capabilities:string[]}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
+ const [user,setUser]=useState<{email:string;manager:boolean;capabilities:string[];canReviewSignups?:boolean}|null|undefined>(undefined),[data,setData]=useState<any>(null),[error,setError]=useState('');
  async function openSession(){
    const opening=first;
    first=undefined;
@@ -58,7 +59,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    }
    setUser(sessionUser);
  }
- useEffect(()=>{if(route==='import')return;
+ useEffect(()=>{if(route==='import'||route==='signup')return;
    const activation=route==='activate'&&(location.hash||sessionStorage.getItem('orientation-setup'));
    if(activation){setUser(null);return}
    openSession().catch(()=>setError('We couldn’t open orientation. Check your connection and try again.'));
@@ -68,15 +69,17 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
   sessionStorage.removeItem('orientation-training-queue');
   Object.keys(sessionStorage).filter(key=>key.startsWith('orientation-player-')).forEach(key=>sessionStorage.removeItem(key));
   setData(null);setUser(undefined);sessionStorage.removeItem('orientation-setup');sessionStorage.removeItem('orientation-open-course');
-  try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(start)}
+  const destination=route==='records'&&location.hash==='#requests'?base+'/records#requests':start;
+  try{await call('logout',{});localStorage.setItem('orientation-signout',crypto.randomUUID());location.replace(destination)}
   catch(e){setError((e as Error).message)}
  }
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
+ if(route==='signup')return <><Header/><Signup call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <><Header/><SignIn route={route} call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
- if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
+ if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner capabilities={user.capabilities} canReviewSignups={user.canReviewSignups}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='admin')return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='grants.admin'||c==='templates.publish')?<Admin capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
- if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
+ if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call} canReviewSignups={user.canReviewSignups}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
  if(user&&(route==='messages'||route==='thread'&&!user.capabilities.some(c=>c==='training.observe'||c==='training.lead')))return <><Header signOut={signOut}/><LearnerMessages thread={route==='thread'}/></>;
  if(user&&['dashboard','coverage','today','board','assignment','inbox','thread','channels','channel','handoffs'].includes(route))return <><Header signOut={signOut}/>{(route==='coverage'?user.capabilities.includes('training.lead'):user.capabilities.some(c=>c==='training.observe'||c==='training.lead'))?<Staff route={route} email={user.email} capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1><a href={start}>Return to orientation</a></main>}</>;
  const Player=data?.player??(data?.steps.some((step:any)=>step.kind==='film'||step.kind==='lesson'||step.kind==='card')||data?.paused?VideoCourse:Course);
