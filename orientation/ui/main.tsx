@@ -27,7 +27,7 @@ function Header({signOut,course,owner}:{signOut?:()=>void;course?:boolean;owner?
   return <header className={course?'course-header':undefined}>
     <div className="brand"><img src="/logo-transparent.png" alt="Chick-fil-A"/><span>Hueytown</span></div>
     {course?<nav className="headlinks" aria-label="Orientation account">
-      {owner&&<a href={base+'/records'}>Learner records</a>}
+      {owner&&<><a href={base+'/preview'}>Preview team orientation</a><a href={base+'/records'}>Learner records</a></>}
       <a href={base+'/messages'}>Messages</a>
       <button className="text-button" aria-label="Not you? Switch account" onClick={signOut}>Switch account</button>
     </nav>:signOut&&<button className="text-button" onClick={signOut}>Sign out</button>}
@@ -50,6 +50,12 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
      // The actual destination API still reauthorizes its own request.
      first={path,promise:Promise.resolve(session)};
      navigate(path,true);return;
+   }
+   if(route==='preview'&&sessionUser?.manager){
+     setUser(sessionUser);
+     try{setData(await call('previewCourse'))}
+     catch(e){setError((e as Error).message)}
+     return;
    }
    if(sessionUser&&loadCourse){
      if(route!=='course'&&location.pathname+location.search+location.hash!==start){
@@ -77,8 +83,16 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(route==='signup')return <><Header/><Signup call={call}/></>;
  if(route==='forgot-password')return <><Header/><ForgotPassword call={call}/></>;
+ if(error&&route==='preview')return <><Header signOut={user?signOut:undefined}/><main className="account">
+   <h1>Team orientation preview</h1><p role="alert">{error}</p>
+   <button onClick={()=>location.reload()}>Try again</button><p><a href={base+'/owner'}>Manager home</a></p>
+ </main></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <><Header/><SignIn route={route} call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
+ if(user&&route==='preview'){
+   if(!user.manager)return <><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;
+   return <><Header signOut={signOut}/>{data?<VideoCourse {...data} email={user.email} preview/>:<main className="account"><p role="status">Opening team orientation…</p></main>}</>;
+ }
  if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner capabilities={user.capabilities} canReviewSignups={user.canReviewSignups}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='admin')return <><Header signOut={signOut}/>{user.capabilities.some(c=>c==='grants.admin'||c==='templates.publish')?<Admin capabilities={user.capabilities}/>:<main className="account"><h1>Not found</h1></main>}</>;
  if(user&&route==='records')return user.manager?<><Header signOut={signOut}/><Records signOut={signOut} call={call} canReviewSignups={user.canReviewSignups}/></>:<><Header signOut={signOut}/><main className="account"><h1>Manager access required.</h1><a href={start}>Return to orientation</a></main></>;

@@ -126,3 +126,29 @@ body:has(.checkpoint-card) :is(header,.learner-identity){display:none}
  .course-start .course-next p{margin:0}
 }
 @media(max-height:470px){.reading-actions{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.reels .transcript.open{max-height:95%}}
+
+/* Show a manager the phone course in a portrait frame even with a desktop pointer. */
+.manager-story-preview {max-width:480px;margin:20px auto;padding:0 16px 28px}
+.manager-story-preview .preview-return {display:inline-block;margin-bottom:14px}
+.manager-story-preview:has(.reels,.checkpoint-card) .preview-return {display:none}
+.manager-story-preview .preview-card {position:relative;display:flex;flex-direction:column;gap:12px;padding-top:76px;min-height:min(680px,76dvh)}
+.manager-story-preview .preview-card .controls {margin-top:auto}
+.manager-story-preview .preview-card .lesson-card {margin:0}
+.manager-story-preview .preview-card .lesson-card img {display:block;width:100%;max-height:40dvh;object-fit:contain}
+.manager-story-preview :is(.preview-card,.checkpoint-card) .story-top {color:var(--charcoal)}
+.manager-story-preview :is(.preview-card,.checkpoint-card) .story-top::before {display:none}
+.manager-story-preview :is(.preview-card,.checkpoint-card) .story-top p {text-shadow:none}
+.manager-story-preview :is(.preview-card,.checkpoint-card) .story-bars>span {background:#d5d7d3}
+.manager-story-preview :is(.preview-card,.checkpoint-card) .story-bars i {background:var(--dark-red)}
+.manager-story-preview .checkpoint-card {padding-top:calc(env(safe-area-inset-top,0px) + 56px)}
+.manager-story-preview .media-transcript {grid-template-columns:1fr}
+@media (min-width:768px) and (pointer:fine) {
+ html:has(.manager-story-preview :is(.reels,.checkpoint-card)),body:has(.manager-story-preview :is(.reels,.checkpoint-card)) {background:#202220}
+ .manager-story-preview :is(.sheet.reels,.checkpoint-card) {
+  --frame-height:min(860px,calc(100dvh - 32px));
+  inset:0;margin:auto;width:min(calc(var(--frame-height) * .5625),calc(100vw - 32px));height:var(--frame-height);
+  border-radius:18px;overflow-x:hidden;box-shadow:0 18px 65px #0006;transform:translateZ(0)
+ }
+ .manager-story-preview .reels .reel video {object-fit:cover}
+ .manager-story-preview .reels .reel-rail {top:auto;bottom:20%}
+}

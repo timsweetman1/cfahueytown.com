@@ -15,7 +15,8 @@ import {currentCycle,history,recertify,roster,evidence} from '../orientation/ser
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
 import {pinnedVersion,versionedCourse,versionedProgress} from '../orientation/server/course-versions.js';
-import {versionedMedia} from '../orientation/server/media.js';
+import {managerCoursePreview,publishedPreviewVersion} from '../orientation/server/course-preview.js';
+import {previewMedia,versionedMedia} from '../orientation/server/media.js';
 import {mediaStore} from '../orientation/server/media-store.js';
 import {training,trainingOps} from '../orientation/server/training.js';
 const cookieName='__Host-hueytown-orientation';
@@ -38,7 +39,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={owner:'GET',admin:'GET',state:'GET',requestAccess:'POST',requestPasswordReset:'POST',signupRequests:'GET',reviewSignup:'POST',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
+    const allowed={owner:'GET',admin:'GET',state:'GET',requestAccess:'POST',requestPasswordReset:'POST',signupRequests:'GET',reviewSignup:'POST',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',previewCourse:'GET',previewMedia:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
       // Outside a staging run these ops do not exist, and answer like any unknown op.
       ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
@@ -128,6 +129,11 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       return send(res,200,{user:session});
     }
     requireValue(access,401,'Sign in to continue.');
+    if(op==='previewCourse'||op==='previewMedia'){
+      requireCapability(access,'roster.read',managerOnly);
+      requireValue(user.manager,403,managerOnly);
+      if(op==='previewCourse')return send(res,200,await managerCoursePreview(db));
+    }
     if(op==='signupRequests'||op==='reviewSignup'){
       requireValue(canReviewSignups(user,access),403,'You do not have access to review signup requests.');
       if(op==='signupRequests')return send(res,200,await signupRequests(db,user,{summary:req.query.summary==='1'}));
@@ -170,8 +176,10 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
     if(op==='course')return send(res,200,await courseFor(db,user,access));
     const pin=['progress','media'].includes(op)?await pinnedVersion(db,user.email):null;
     if(op==='progress'&&pin)return send(res,200,await versionedProgress(db,user.email,pin,input));
-    if(op==='media'&&req.query.version!==undefined){
-      const media=await versionedMedia(db,user.email,pin,req.query,await getStore());
+    if(op==='previewMedia'||(op==='media'&&req.query.version!==undefined)){
+      const media=op==='previewMedia'
+        ?await previewMedia(db,await publishedPreviewVersion(db),req.query,await getStore())
+        :await versionedMedia(db,user.email,pin,req.query,await getStore());
       if(media.json)return send(res,200,media.json);
       res.setHeader('Content-Type',media.type);res.setHeader('Content-Length',media.bytes.length);
       return res.status(200).end(media.bytes);

@@ -16,7 +16,7 @@ function WelcomeMark({manager}:{manager:boolean}){
   </svg>
 }
 export default function SignIn({onSignedIn,activate,call,route}:Props){
-  const manager=route==='records'||route==='owner';
+  const manager=route==='records'||route==='owner'||route==='preview';
   const reviewing=route==='records'&&location.hash==='#requests';
   const recoverySource=reviewing?'requests':manager?route:'';
   const recoveryPath='/orientation/forgot-password'+(recoverySource?'?from='+recoverySource:'');
@@ -26,7 +26,7 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
   const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState('');
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[show,setShow]=useState(false);
   const heading=token?'Create your password':reviewing?'Sign in to review signup requests':route==='records'?'Sign in to learner records':
-    manager?'Sign in to manager home':'Sign in to orientation';
+    route==='preview'?'Sign in to preview team orientation':manager?'Sign in to manager home':'Sign in to orientation';
   useEffect(()=>{
     if(token){sessionStorage.setItem('orientation-setup',token);activate()}
     const title=document.title;
@@ -59,6 +59,7 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
         <p className="entry-note" id="entry-note">{token?'Enter the email address that received this link and choose a new password.':missing?
           'Open the full link in your setup email or request a fresh link below. Already set up? Sign in here.':
           reviewing?'Use the reviewer account that received the approval email.':
+          route==='preview'?'Use your manager account to open the Stories player.':
           manager?'Use your manager account to add people, review invitations and follow up on training. First time? Open your personal setup email first.':
           <><strong>New here?</strong> <a href="/orientation/signup">Sign up for orientation</a>. If you already have a setup email, open its link to create your password.</>}</p>
       </div>
@@ -97,7 +98,7 @@ export function ForgotPassword({call}:{call:Props['call']}){
   const [email,setEmail]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[error,setError]=useState('');
   const heading=useRef<HTMLHeadingElement>(null);
   const source=new URLSearchParams(location.search).get('from');
-  const manager=source==='requests'||source==='records'||source==='owner';
+  const manager=source==='requests'||source==='records'||source==='owner'||source==='preview';
   const returnPath=source==='requests'?'/orientation/records#requests':manager?'/orientation/'+source:'/orientation/start';
   useEffect(()=>{
     const previous=document.title;

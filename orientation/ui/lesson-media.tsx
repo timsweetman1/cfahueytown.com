@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import ReelPlayer,{type Playback} from './reel-player';
+import {mediaQuery,type PlayerStorage} from './player-session';
 import type {Swipe} from './reel-nav';
 type Clip={url:string;expires:string;video?:HTMLVideoElement};
 function discard(clip?:Clip|null){
@@ -9,7 +10,7 @@ export type MediaStep={openingClip?:{take:()=>Promise<Clip|null>;cancel:()=>void
 // A neutral poster also covers unavailable media without requiring another asset.
 export const poster='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#F5F1EB"/><circle cx="320" cy="180" r="48" fill="#C01230"/><path d="M308 155 L308 205 L346 180Z" fill="white"/></svg>');
 type Props={
- step:MediaStep;version:string;cycleKey:string;autoPlay:boolean;reels:boolean;busy:boolean;
+ step:MediaStep;version:string;cycleKey:string;autoPlay:boolean;reels:boolean;busy:boolean;previewStorage?:PlayerStorage;
  onSwipe?:(direction:Swipe)=>boolean;onCue:(text:string)=>void;onProgress:(fraction:number)=>void;onEnded:()=>void;
  onAvailable:(available:boolean)=>void;onFallback:()=>void;onRetry:()=>void;onContinue:()=>void;
 };
@@ -34,7 +35,7 @@ export default function LessonMedia(props:Props){
  const [playable,setPlayable]=useState(false),[failed,setFailed]=useState(false),[captionError,setCaptionError]=useState(false);
  const [reading,setReading]=useState(false);
  const available=(!failed&&playable)||!!text;
- const query='/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=';
+ const query=mediaQuery(version,step.step,!!props.previewStorage);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
   const timeout=setTimeout(()=>controller.abort(),15000);
@@ -44,7 +45,7 @@ export default function LessonMedia(props:Props){
    return r;
   };
   async function loadClip(){
-   const opening=await step.openingClip?.take();
+   const opening=props.previewStorage?null:await step.openingClip?.take();
    if(!active)return discard(opening);
    if(opening&&!opening.video?.error&&Date.parse(opening.expires)>Date.now()+30000)return setClip(opening);
    discard(opening);
@@ -86,7 +87,7 @@ export default function LessonMedia(props:Props){
  const degraded=failed||captionError;
  const sheet=reading&&reels;
  return <div className="media-transcript"><div className="clip-frame" inert={sheet} aria-hidden={sheet||undefined}>
-  {clip&&!failed&&<ReelPlayer controls={controls} cycleKey={cycleKey} src={clip.url} prepared={clip.video} step={step} version={version} autoPlay={autoPlay}
+  {clip&&!failed&&<ReelPlayer previewStorage={props.previewStorage} controls={controls} cycleKey={cycleKey} src={clip.url} prepared={clip.video} step={step} version={version} autoPlay={autoPlay}
    canAdvance={available&&!busy&&!sheet} onPlayable={()=>setPlayable(true)} onResume={()=>setReading(false)}
    onError={()=>setFailed(true)} onCaptionsError={()=>setCaptionError(true)} onTranscript={openTranscript} onCue={onCue} onSwipe={onSwipe} onEnded={onEnded} onProgress={onProgress}/>}
   {!clip&&!failed&&<div className="clip-loading">Opening lesson…</div>}
