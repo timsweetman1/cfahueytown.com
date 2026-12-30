@@ -21,7 +21,7 @@ async function ensureRecoverySchema(db){
   installed.add(db);
 }
 function designatedManager(email,config){
-  return Date.parse(config.expires)>Date.now()&&config.managers.some(manager=>manager.addressHash===digest(email));
+  return Date.parse(config.expires)>Date.now()&&config.managers.some(manager=>!manager.promotionId&&manager.addressHash===digest(email));
 }
 
 export async function requestPasswordReset(db,input,config){

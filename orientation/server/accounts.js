@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import {accessFor,legacyAccess,recheckOwner} from './access.js';
 import {newHireVersion,pinNewHires} from './new-hires.js';
 import {hasPeople} from './persons.js';
+import {lockManagerPromotion,promoteVerifiedManager} from './manager-promotion.js';
 import {hasRecoverySchema,usePasswordReset} from './password-recovery.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
@@ -44,7 +45,7 @@ async function session(db,email) {
   await db.query("INSERT INTO orientation.sessions VALUES ($1,$2,now()+interval '7 days')",[digest(token),email]);
   return token;
 }
-export async function login(db,input) {
+export async function login(db,input,config) {
   const email=normalize(input.email),password=input.password;
   requireValue(typeof password==='string' && Buffer.byteLength(password)<=512 && validEmail(email),401,'Email or password is incorrect.');
   const {rows}=await db.query('SELECT password_hash FROM orientation.accounts WHERE email=$1 AND active',[email]);
@@ -53,8 +54,10 @@ export async function login(db,input) {
   const actual=await hash(password,salt);
   requireValue(timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(actual,'hex')) && stored,401,'Email or password is incorrect.');
   return transaction(db,async client=>{
+    const promotion=await lockManagerPromotion(client,email,config);
     const verified=await client.query('SELECT 1 FROM orientation.accounts WHERE email=$1 AND active AND password_hash=$2 FOR UPDATE',[email,stored]);
     requireValue(verified.rowCount,401,'Email or password is incorrect.');
+    if(await promoteVerifiedManager(client,email,promotion))await client.query('DELETE FROM orientation.sessions WHERE email=$1',[email]);
     return session(client,email);
   });
 }
@@ -63,10 +66,11 @@ export async function activate(db,input,config) {
   requireValue(validEmail(email)&&typeof input.token==='string'&&/^[\w-]{43}$/.test(input.token),400,'Use the complete setup link from your manager.');
   requireValue(passwordOK(input.password),400,'Choose a password of at least 12 characters and no more than 512 bytes.');
   const tokenHash=digest(input.token);
-  const manager=Date.parse(config.expires)>Date.now()&&config.managers.some(m=>m.addressHash===digest(email)&&m.tokenHash===tokenHash);
+  const manager=Date.parse(config.expires)>Date.now()&&config.managers.some(m=>!m.promotionId&&m.addressHash===digest(email)&&m.tokenHash===tokenHash);
   const salt=randomBytes(16).toString('hex');
   const stored=salt+'.'+await hash(input.password,salt);
   return transaction(db,async client=>{
+    const promotion=await lockManagerPromotion(client,email,config);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
     if(manager) await client.query(`INSERT INTO orientation.accounts(email,manager,invite_hash,invite_expires)
       VALUES ($1,true,$2,$3) ON CONFLICT DO NOTHING`,[email,tokenHash,config.expires]);
@@ -77,6 +81,7 @@ export async function activate(db,input,config) {
       const recovered=await hasRecoverySchema(client)&&await usePasswordReset(client,email,tokenHash,stored,config,account);
       requireValue(recovered,400,'This setup link has expired or has already been used. Ask your manager for a new one.');
     }
+    await promoteVerifiedManager(client,email,promotion);
     await client.query('DELETE FROM orientation.sessions WHERE email=$1',[email]);
     return session(client,email);
   });

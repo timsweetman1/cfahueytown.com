@@ -96,7 +96,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       }
       await limit(db,'ip:'+ip,100);
       await limit(db,'email:'+op+':'+normalize(input.email),15);
-      const session=op==='login'?await login(db,input):await activate(db,input,config);
+      const session=op==='login'?await login(db,input,config):await activate(db,input,config);
       res.setHeader('Set-Cookie',cookie(session));
       return send(res,200,{ok:true});
     }
