@@ -248,7 +248,70 @@ function Learner({row:r,busy,selected,toggle,open}:{
     </div>}
   </li>;
 }
-export default function Records({call}:{signOut:()=>void;call:Service}){
+type SignupRequest = {id:string;name:string;email:string;requestedAt:string};
+function SignupRequests({call,refreshRoster}:{call:Service;refreshRoster:()=>Promise<void>}){
+  const [requests,setRequests]=useState<SignupRequest[]>([]);
+  const [loading,setLoading]=useState(true),[reload,setReload]=useState(0);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [loadError,setLoadError]=useState('');
+  const heading=useRef<HTMLHeadingElement>(null),feedback=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(location.hash!=='#requests')return;
+    const frame=requestAnimationFrame(()=>heading.current?.focus());
+    return ()=>cancelAnimationFrame(frame);
+  },[]);
+  useEffect(()=>{
+    let current=true;
+    setLoading(true);setLoadError('');
+    call('signupRequests')
+      .then(data=>{if(current)setRequests(data.requests)})
+      .catch(e=>{if(current)setLoadError(e.message)})
+      .finally(()=>{if(current)setLoading(false)});
+    return ()=>{current=false};
+  },[call,reload]);
+  async function decide(request:SignupRequest,decision:'approve'|'decline'){
+    if(busy||loading)return;
+    setBusy(true);setError('');setNotice('');
+    try{
+      const result=await call('reviewSignup',{id:request.id,decision});
+      const who=request.name+' ('+request.email+')';
+      if(result.status==='existing')setNotice(who+' already has an account. The request has been closed.');
+      else if(result.status==='declined')setNotice('Declined the request from '+who+'.');
+      else if(result.delivery)setNotice('Approved '+who+'. Setup email '+(result.delivery==='sent'?'sent.':'queued.'));
+      else setNotice(who+' was already approved.');
+      setRequests(current=>current.filter(item=>item.id!==request.id));
+      if(decision==='approve')await refreshRoster();
+    }catch(e){setError((e as Error).message)}
+    finally{
+      setBusy(false);setReload(value=>value+1);
+      requestAnimationFrame(()=>feedback.current?.focus());
+    }
+  }
+  return <section id="requests" className="rec-roster rec-requests" aria-labelledby="requests-heading">
+    <div className="rec-between">
+      <h2 id="requests-heading" ref={heading} tabIndex={-1}>Signup requests</h2>
+      <button disabled={busy||loading} onClick={()=>{setError('');setReload(value=>value+1)}}>Refresh requests</button>
+    </div>
+    <div ref={feedback} tabIndex={-1} className="rec-result">
+      {notice&&<p role="status">{notice}</p>}
+      {error&&<p role="alert">{error}</p>}
+    </div>
+    {loadError?<p role="alert">{loadError}</p>:loading?<p role="status">Loading requests…</p>:
+      !requests.length?<p>No signup requests are waiting for approval.</p>:<>
+        <p>Approve a new team member to email them a personal setup link.</p>
+        <ul className="rec-people">{requests.map(request=><li key={request.id} className="rec-between">
+          <div><strong>{request.name}</strong><div>{request.email}</div><small>Requested {date(request.requestedAt)}</small></div>
+          <div className="rec-actions">
+            <button className="primary" disabled={busy} onClick={()=>decide(request,'approve')}
+              aria-label={'Approve '+request.email}>Approve</button>
+            <button disabled={busy} onClick={()=>decide(request,'decline')}
+              aria-label={'Decline '+request.email}>Decline</button>
+          </div>
+        </li>)}</ul>
+      </>}
+  </section>;
+}
+export default function Records({call,canReviewSignups}:{signOut:()=>void;call:Service;canReviewSignups?:boolean}){
   const [rows,setRows]=useState<Row[]>([]),[total,setTotal]=useState(0);
   const params=new URLSearchParams(location.search);
   const statusParam=params.get('status')||'all';
@@ -344,7 +407,7 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
     const url=new URL(start,window.location.origin).href;
     try{
       await navigator.clipboard.writeText(url);
-      setNotice('Sign-in link copied. Learners who still need a password must use their personal setup email.');
+      setNotice('Sign-in link copied. New learners can use it to request access.');
       setManualLink('');
     }catch{setManualLink(url)}
   }
@@ -369,13 +432,15 @@ export default function Records({call}:{signOut:()=>void;call:Service}){
       <a href="/orientation/owner">Manager home</a>
       <button className="text-button" disabled={busy} onClick={copyLink} aria-describedby="rec-link-help">Copy sign-in link</button>
     </div>
-    <p id="rec-link-help" className="rec-muted">Use this link for existing passwords. First-time learners need their personal setup email.</p>
-    {manualLink&&<label>Copy this link for learners with passwords
+    <p id="rec-link-help" className="rec-muted">Share this link to sign in or request access. Approved learners receive their own setup email.</p>
+    {manualLink&&<label>Copy this link for learners
       <input readOnly value={manualLink} onFocus={e=>e.target.select()}/></label>}
     <div className="rec-between rec-title">
       <div><p className="eyebrow">Orientation manager</p><h1>Learner records</h1></div>
       <button ref={addButton} disabled={inactive} className="primary" onClick={()=>open({kind:'add'})}>+ Add people</button>
     </div>
+    {canReviewSignups?<SignupRequests call={call} refreshRoster={refresh}/>:location.hash==='#requests'&&
+      <p role="alert">Sign out and use the reviewer account that received the approval email.</p>}
     <div tabIndex={-1} ref={feedback} className="rec-result">
       {notice&&<p role="status">{notice}</p>}
       {error&&<p role="alert">{error}</p>}

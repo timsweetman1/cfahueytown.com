@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 type Props={
   onSignedIn:()=>Promise<void>;activate:()=>void;call:(op:string,body:object)=>Promise<any>;
@@ -17,12 +17,13 @@ function WelcomeMark({manager}:{manager:boolean}){
 }
 export default function SignIn({onSignedIn,activate,call,route}:Props){
   const manager=route==='records'||route==='owner';
+  const reviewing=route==='records'&&location.hash==='#requests';
   const [token]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite')||
     (route==='activate'&&sessionStorage.getItem('orientation-setup'))||'');
   const missing=route==='activate'&&!token;
   const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[confirm,setConfirm]=useState('');
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[show,setShow]=useState(false);
-  const heading=token?'Create your password':route==='records'?'Sign in to learner records':
+  const heading=token?'Create your password':reviewing?'Sign in to review signup requests':route==='records'?'Sign in to learner records':
     manager?'Sign in to manager home':'Sign in to orientation';
   useEffect(()=>{
     if(token){sessionStorage.setItem('orientation-setup',token);activate()}
@@ -55,8 +56,9 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
         <p className="entry-greeting">{missing?'Missing your setup link?':manager?'Welcome, leaders.':token?'You’re invited.':'Welcome to the team!'}</p>
         <p className="entry-note" id="entry-note">{token?'Use the email address that received this invitation.':missing?
           'Open the full link in your setup email. If it expired, ask your manager for a new one. Already set up? Sign in below.':
+          reviewing?'Use the reviewer account that received the approval email.':
           manager?'Use your manager account to add people, review invitations and follow up on training. First time? Open your personal setup email first.':
-          <><strong>First time?</strong> Open the link in your setup email to create your password. No email? Ask your manager for a new link.</>}</p>
+          <><strong>New here?</strong> <a href="/orientation/signup">Sign up for orientation</a>. If you already have a setup email, open its link to create your password.</>}</p>
       </div>
     </section>
     <section className="entry-form">
@@ -82,6 +84,52 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
         <a href="/orientation/start" onClick={()=>sessionStorage.removeItem('orientation-setup')}>
           {token?'Already have a password? Sign in':'Go to team member orientation'}</a>:
         'Forgot your password? Ask your manager for a reset email.'}</footer>
+    </section>
+  </main>;
+}
+
+export function Signup({call}:{call:Props['call']}){
+  const [name,setName]=useState(''),[email,setEmail]=useState('');
+  const [busy,setBusy]=useState(false),[sent,setSent]=useState(false),[error,setError]=useState('');
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(sent)heading.current?.focus()},[sent]);
+  useEffect(()=>{
+    const title=document.title;
+    document.title='Sign up for orientation | Chick-fil-A Hueytown';
+    return ()=>{document.title=title};
+  },[]);
+  async function submit(event:React.FormEvent){
+    event.preventDefault();
+    if(busy)return;
+    if(!name.trim()){setError('Enter your full name.');return}
+    setBusy(true);setError('');
+    try{
+      await call('requestAccess',{name:name.trim(),email:email.trim()});
+      setSent(true);
+    }catch(e){setError((e as Error).message)}
+    finally{setBusy(false)}
+  }
+  return <main className="entry">
+    <section className="entry-intro" aria-label="Getting started">
+      <WelcomeMark manager={false}/>
+      <div>
+        <p className="eyebrow">Team member orientation</p>
+        <p className="entry-greeting">Welcome to the team!</p>
+        <p className="entry-note" id="entry-note">Request access with an email you can check. Once a manager approves your request, you’ll receive a link to set your password.</p>
+      </div>
+    </section>
+    <section className="entry-form">
+      <h1 ref={heading} tabIndex={-1} aria-describedby={sent?'signup-confirmation':'entry-note'}>{sent?'Request received':'Sign up for orientation'}</h1>
+      {sent?<p id="signup-confirmation" role="status">For a new account, watch <strong>{email.trim()}</strong> for your setup email after approval. If you already have a password, you can sign in now.</p>:
+        <form className="fields" onSubmit={submit}>
+          <label>Full name<input autoComplete="name" required maxLength={150} value={name}
+            disabled={busy} onChange={e=>setName(e.target.value)}/></label>
+          <label>Email address<input type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
+            required maxLength={254} value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label>
+          {error&&<p role="alert" className="notice">{error}</p>}
+          <button className="primary" disabled={busy}>{busy?'Sending…':'Request access'}</button>
+        </form>}
+      <footer><a href="/orientation/start">Already have a password? Sign in</a></footer>
     </section>
   </main>;
 }

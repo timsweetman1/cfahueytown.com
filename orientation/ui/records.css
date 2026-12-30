@@ -44,6 +44,10 @@
 .rec-summary strong{display:block;font:600 29px/1.2 Georgia,serif;letter-spacing:-.04em;margin-bottom:5px}
 .rec button[aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
 .rec-roster{border-radius:var(--card-radius);background:white;border:1px solid var(--rule);margin-bottom:18px;--gap:clamp(12px,2vw,22px)}
+.rec-requests{padding:var(--gap);scroll-margin-block-start:1rem}
+.rec-requests h2{font-size:1.5rem}
+.rec-requests p{margin-top:.6rem}
+.rec-requests li{border-top:1px solid var(--rule);margin-top:12px;padding-top:12px}
 .rec-toolbar{display:grid;gap:12px;padding:var(--gap);align-items:end}
 .rec-toolbar>*{min-width:0}
 .rec-toolbar label,.rec-form label{font-weight:600}

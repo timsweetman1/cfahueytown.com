@@ -12,6 +12,7 @@ export function matchRoute(path:string){
   if(normalized===base+'/records')return 'records';
   if(normalized===base+'/import')return 'import';
   if(normalized===base+'/activate')return 'activate';
+  if(normalized===base+'/signup')return 'signup';
   return 'start';
 }
 export function navigate(to:string,replace=false){

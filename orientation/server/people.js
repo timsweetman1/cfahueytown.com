@@ -10,7 +10,7 @@ const notStaged='One or more selections are no longer staged. Refresh the roster
 const forbidden='Manager sign-in required.';
 
 // One mailbox, never a recipient list, display address or spreadsheet expression.
-function validEmail(value){
+export function validEmail(value){
   if(!value||value.length>254||/^[=+\-@]/.test(value))return false;
   const parts=value.split('@');
   if(parts.length!==2)return false;
@@ -20,7 +20,7 @@ function validEmail(value){
   return labels.length>=2 && !/^\d+$/.test(labels.at(-1)) &&
     labels.every(v=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(v));
 }
-function unsafeName(value){
+export function unsafeName(value){
   return /[\p{Cc}\p{Cf}\p{Cs}]/u.test(value)||/^[=+\-@]/.test(value.normalize('NFKC').trimStart());
 }
 
@@ -145,6 +145,18 @@ async function queue(client,selected,protectedEmail,alreadyLocked=false){
   return {queued:queued.rowCount};
 }
 
+// The caller holds the same per-address locks used by roster and identity changes.
+// A fresh account, its first setup email and its course assignment commit together.
+export async function createNewLearners(client,fresh,protectedEmail,actorEmail,newHire){
+  const inserted=await client.query(
+    'INSERT INTO orientation.accounts(email,display_name) SELECT * FROM unnest($1::text[],$2::text[]) ON CONFLICT(email) DO NOTHING',
+    [fresh.map(r=>r.email),fresh.map(r=>r.name||null)]);
+  requireValue(inserted.rowCount===fresh.length,409,stale);
+  const {queued}=await queue(client,fresh.map(r=>r.email),protectedEmail,true);
+  await pinNewHires(client,fresh.map(r=>r.email),{version:newHire,actorEmail});
+  return {created:inserted.rowCount,queued};
+}
+
 // `newHire` is the version brand-new imported accounts start on (new-hires.js).
 export async function people(db,actor,input,config,{newHire=newHireVersion()}={}){
   requireValue(actor?.manager===true&&normalize(actor.email),403,forbidden);
@@ -165,12 +177,6 @@ export async function people(db,actor,input,config,{newHire=newHireVersion()}={}
     requireValue(input.previewKey===preview.previewKey,409,stale);
     const fresh=rows.filter(row=>row.status==='new');
     if(!fresh.length)return {created:0,queued:0};
-    const inserted=await client.query(
-      'INSERT INTO orientation.accounts(email,display_name) SELECT * FROM unnest($1::text[],$2::text[]) ON CONFLICT(email) DO NOTHING',
-      [fresh.map(r=>r.email),fresh.map(r=>r.name||null)]);
-    requireValue(inserted.rowCount===fresh.length,409,stale);
-    const {queued}=await queue(client,fresh.map(r=>r.email),protectedEmail,true);
-    await pinNewHires(client,fresh.map(r=>r.email),{version:newHire,actorEmail:actor.email});
-    return {created:inserted.rowCount,queued};
+    return createNewLearners(client,fresh,protectedEmail,actor.email,newHire);
   });
 }
