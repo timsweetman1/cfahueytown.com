@@ -1,5 +1,6 @@
 import {createHmac} from 'node:crypto';
 import {transaction} from './transaction.js';
+import {hasRecoverySchema} from './password-recovery.js';
 import {digest,requireValue} from './values.js';
 
 // Fingerprint of the random key held by the restaurant's private mail worker.
@@ -42,14 +43,17 @@ export async function invitationMail(db,input,workerKey){
     return {ok:true};
   }
   if(input.action==='listInvitations'){
-    const result=await db.query(`SELECT i.id FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
+    const recovery=await hasRecoverySchema(db);
+    const result=await db.query(`SELECT id FROM (SELECT i.id,i.requested_at FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
       WHERE i.sent_at IS NULL AND a.active AND a.password_hash IS NULL AND a.invite_expires>now()
-      ORDER BY i.requested_at LIMIT 25`);
+      ${recovery?'UNION ALL SELECT id,requested_at FROM orientation.password_resets WHERE sent_at IS NULL AND expires>now()':''}
+      ) jobs ORDER BY requested_at,id LIMIT 25`);
     return {ids:result.rows.map(row=>row.id)};
   }
   requireValue(validId(input.id),400,'Invalid invitation.');
   if(input.action==='invitationSent'){
-    await db.query('UPDATE orientation.invitation_emails SET sent_at=coalesce(sent_at,now()) WHERE id=$1',[input.id]);
+    const receipt=await db.query('UPDATE orientation.invitation_emails SET sent_at=coalesce(sent_at,now()) WHERE id=$1',[input.id]);
+    if(!receipt.rowCount&&await hasRecoverySchema(db))await db.query('UPDATE orientation.password_resets SET sent_at=coalesce(sent_at,now()) WHERE id=$1',[input.id]);
     return {ok:true};
   }
   requireValue(input.action==='prepareInvitation',400,'Invalid action.');
@@ -58,7 +62,13 @@ export async function invitationMail(db,input,workerKey){
     const row=(await client.query(`SELECT a.email FROM orientation.invitation_emails i JOIN orientation.accounts a USING(email)
       WHERE i.id=$1 AND i.sent_at IS NULL AND a.active AND a.password_hash IS NULL AND a.invite_expires>now()
       FOR UPDATE OF a`,[input.id])).rows[0];
-    if(!row)return {invitation:null};
+    if(!row){
+      if(!await hasRecoverySchema(client))return {invitation:null};
+      const token=createHmac('sha256',workerKey).update('password-reset:'+input.id).digest('base64url');
+      const {rows:[job]}=await client.query(`UPDATE orientation.password_resets SET token_hash=$2
+        WHERE id=$1 AND expires>now() AND sent_at IS NULL RETURNING email,expires`,[input.id,digest(token)]);
+      return {invitation:job?{...job,token}:null};
+    }
     const token=createHmac('sha256',workerKey).update('learner-invite:'+input.id).digest('base64url');
     const result=await client.query(`UPDATE orientation.accounts SET invite_hash=$2 WHERE email=$1 AND EXISTS
       (SELECT 1 FROM orientation.invitation_emails WHERE email=$1 AND id=$3 AND sent_at IS NULL) RETURNING invite_expires`,
@@ -68,7 +78,7 @@ export async function invitationMail(db,input,workerKey){
   });
 }
 
-export async function dispatchInvitation(db,job){
+export async function dispatchInvitation(db,job,{recovery=false}={}){
   try{
     const config=(await db.query('SELECT endpoint,wake_key FROM orientation.mail_delivery WHERE singleton')).rows[0];
     if(config){
@@ -76,7 +86,8 @@ export async function dispatchInvitation(db,job){
       await fetch(config.endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(9000),
         headers:{'Content-Type':'application/json'},body:JSON.stringify({id:job.id,wake:config.wake_key})});
     }
-    const row=(await db.query('SELECT sent_at FROM orientation.invitation_emails WHERE id=$1',[job.id])).rows[0];
+    const table=recovery?'orientation.password_resets':'orientation.invitation_emails';
+    const row=(await db.query(`SELECT sent_at FROM ${table} WHERE id=$1`,[job.id])).rows[0];
     return {email:job.email,status:row?.sent_at?'sent':'queued'};
   }catch{
     // The invitation transaction is already committed. The scheduled sender retries it.

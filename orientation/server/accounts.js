@@ -3,6 +3,7 @@ import {promisify} from 'node:util';
 import {accessFor,legacyAccess,recheckOwner} from './access.js';
 import {newHireVersion,pinNewHires} from './new-hires.js';
 import {hasPeople} from './persons.js';
+import {hasRecoverySchema,usePasswordReset} from './password-recovery.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue} from './values.js';
 export {digest,normalize,requireValue};
@@ -66,11 +67,16 @@ export async function activate(db,input,config) {
   const salt=randomBytes(16).toString('hex');
   const stored=salt+'.'+await hash(input.password,salt);
   return transaction(db,async client=>{
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[email]);
     if(manager) await client.query(`INSERT INTO orientation.accounts(email,manager,invite_hash,invite_expires)
       VALUES ($1,true,$2,$3) ON CONFLICT DO NOTHING`,[email,tokenHash,config.expires]);
     const updated=await client.query(`UPDATE orientation.accounts SET password_hash=$1,invite_hash=NULL,invite_expires=NULL
       WHERE email=$2 AND invite_hash=$3 AND invite_expires>now() AND active RETURNING email`,[stored,email,tokenHash]);
-    requireValue(updated.rowCount===1,400,'This setup link has expired or has already been used. Ask your manager for a new one.');
+    if(!updated.rowCount){
+      const {rows:[account]}=await client.query('SELECT active FROM orientation.accounts WHERE email=$1 FOR UPDATE',[email]);
+      const recovered=await hasRecoverySchema(client)&&await usePasswordReset(client,email,tokenHash,stored,config,account);
+      requireValue(recovered,400,'This setup link has expired or has already been used. Ask your manager for a new one.');
+    }
     await client.query('DELETE FROM orientation.sessions WHERE email=$1',[email]);
     return session(client,email);
   });

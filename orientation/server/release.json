@@ -3,6 +3,9 @@
   "importHash": "d37351476b6bbbf29603d4494a0e6d0c45d2cad3896503ca8f40c91304e3fa50",
   "managers": [
     {
+      "addressHash": "b6eb708af8dab7683afec4c8179f9c77ea4639b171e8d98f1bdac9fb83cbda20"
+    },
+    {
       "addressHash": "4f182449fdb1251f756b1932890808da0b9b0df2b30a9681fd59c4fba800ed5d",
       "tokenHash": "d8f11ee3fdf375ec525900836d0cbcb29e1434b5e6e81afec603dfa18321471e"
     },
