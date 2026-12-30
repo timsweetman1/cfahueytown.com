@@ -16,6 +16,8 @@ const owner='owner@example.invalid',learner='maya@example.invalid',trainer='alex
 const csv='email,name\nnew.person@example.invalid,New Person';
 const managerRequests=[
   ['roster',undefined],
+  ['signupRequests',undefined],
+  ['reviewSignup',{id:'80000000-0000-4000-8000-000000000001',decision:'approve'}],
   ['people',{action:'history',email:learner}],
   ['people',{action:'preview',csv}],
   ['people',{action:'import',csv,previewKey:'0'.repeat(64),sendInvites:true}],
