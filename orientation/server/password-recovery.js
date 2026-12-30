@@ -36,7 +36,7 @@ export async function requestPasswordReset(db,input,config){
     if(account && (!account.active||!account.eligible))return null;
     if(bootstrap&&!designatedManager(email,config))return null;
     const {rows:[previous]}=await client.query(`SELECT id,bootstrap,sent_at,
-      expires>clock_timestamp() AS valid, requested_at<=now()-interval '10 minutes' AS can_resend
+      expires>clock_timestamp() AS valid, greatest(requested_at,sent_at)<=now()-interval '10 minutes' AS can_resend
       FROM orientation.password_resets WHERE email=$1 FOR UPDATE`,[email]);
     if(previous?.valid&&previous.bootstrap===bootstrap){
       // Retry an unsent wake immediately. The private sender serializes jobs and

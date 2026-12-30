@@ -45,10 +45,11 @@ async function requestResend(t){
   const email='maya@example.invalid',worker=randomUUID()+randomUUID();
   await requestThroughSite(db,email);
   const [first]=await resetRows(db,email);
-  const {rows:[aged]}=await db.query(`UPDATE orientation.password_resets
-    SET requested_at=requested_at-interval '11 minutes',expires=expires-interval '11 minutes'
-    WHERE id=$1 RETURNING expires`,[first.id]);
   const original=await receiveLink(db,email,first.id,worker);
+  const {rows:[aged]}=await db.query(`UPDATE orientation.password_resets
+    SET requested_at=requested_at-interval '11 minutes',sent_at=sent_at-interval '11 minutes',
+      expires=expires-interval '11 minutes'
+    WHERE id=$1 RETURNING expires`,[first.id]);
   await requestThroughSite(db,email);
   const {rows:[pending]}=await db.query('SELECT id,expires,sent_at FROM orientation.password_resets WHERE email=$1',[email]);
   assert.equal(pending.sent_at,null);
@@ -89,6 +90,7 @@ test('an undelivered reset can retry immediately while a delivered reset respect
   const {invitation}=await invitationMail(db,{action:'prepareInvitation',id:first.id},worker);
   const retry=await request();
   assert.equal(retry.id,first.id);
+  await db.query("UPDATE orientation.password_resets SET requested_at=now()-interval '11 minutes' WHERE id=$1",[first.id]);
   const delivered=await receiveLink(db,email,retry.id,worker);
   assert.ok(delivered===invitation.token);
   assert.equal(await request(),null);
