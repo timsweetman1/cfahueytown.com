@@ -18,6 +18,9 @@ import {pinnedVersion,versionedCourse,versionedProgress} from '../orientation/se
 import {versionedMedia} from '../orientation/server/media.js';
 import {mediaStore} from '../orientation/server/media-store.js';
 import {training,trainingOps} from '../orientation/server/training.js';
+// Standalone staging runs in a persistent Node process. In a Vercel invocation,
+// register outbound mail with the runtime before the public response is sent.
+const waitUntil=process.env.VERCEL==='1'?(await import('@vercel/functions')).waitUntil:null;
 const cookieName='__Host-hueytown-orientation';
 const cookie=(token='')=>cookieName+'='+token+'; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age='+(token?604800:0);
 function send(res,status,data){return res.status(status).json(data)}
@@ -77,13 +80,15 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
         await limit(db,'reset-total',120);
         await limit(db,'reset-address:'+normalize(input.email),5);
         const job=await requestPasswordReset(db,input,config);
-        // The visitor gets the same result before the mailer's network work.
-        // The scheduled sender can pick up a job if the immediate wake fails.
-        send(res,200,{ok:true});
+        let delivery;
         if(job){
           if(job.bootstrap)console.info('Queued initial manager password setup');
-          await dispatchInvitation(db,job,{recovery:true});
+          delivery=dispatchInvitation(db,job,{recovery:true});
+          waitUntil?.(delivery);
         }
+        send(res,200,{ok:true});
+        // Keep the local handler open until its simulated mailer completes.
+        if(!waitUntil)await delivery;
         return;
       }
       if(op==='requestAccess'){
