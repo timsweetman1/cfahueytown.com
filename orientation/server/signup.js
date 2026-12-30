@@ -5,9 +5,10 @@ import {createNewLearners,unsafeName,validEmail} from './people.js';
 import {transaction} from './transaction.js';
 import {digest,normalize,requireValue,validUuid} from './values.js';
 
-// The two restaurant managers designated to review new hire requests. Keep
+// Restaurant manager accounts designated to review new hire requests. Keep
 // personal mailbox addresses out of the public site source and client bundle.
 const reviewerHashes=new Set([
+  'b6eb708af8dab7683afec4c8179f9c77ea4639b171e8d98f1bdac9fb83cbda20',
   '2cb40fe2a8a86d901d04c756ca753da156339163e6e360c9bb35665fc7182871',
   '4f182449fdb1251f756b1932890808da0b9b0df2b30a9681fd59c4fba800ed5d'
 ]);

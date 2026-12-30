@@ -10,6 +10,7 @@ import {identity} from '../orientation/server/identity.js';
 import {people} from '../orientation/server/people.js';
 import {canReviewSignups,requestAccess,reviewSignup,signupRequests} from '../orientation/server/signup.js';
 import {signupAlertMail} from '../orientation/server/signup-notification.js';
+import {requestPasswordReset} from '../orientation/server/password-recovery.js';
 import {currentCycle,history,recertify,roster,evidence} from '../orientation/server/cycles.js';
 import {baseline,config,course,fetchBytes,importFile,progress,released,version,total} from '../orientation/server/course.js';
 import {requireStaging,sinkEntries,stagingLogin,stagingOps,stagingRequested} from '../orientation/server/staging.js';
@@ -37,7 +38,7 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
   res.setHeader('Vary','Cookie');
   try {
     const op=req.query.op,method=req.method;
-    const allowed={owner:'GET',admin:'GET',state:'GET',requestAccess:'POST',signupRequests:'GET',reviewSignup:'POST',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
+    const allowed={owner:'GET',admin:'GET',state:'GET',requestAccess:'POST',requestPasswordReset:'POST',signupRequests:'GET',reviewSignup:'POST',login:'POST',activate:'POST',logout:'POST',course:'GET',media:'GET',progress:'POST',roster:'GET',people:'POST',manage:'POST',import:'POST',alerts:'POST',grants:'POST',identity:'POST',...trainingOps,
       // Outside a staging run these ops do not exist, and answer like any unknown op.
       ...(stagingRequested()?stagingOps:{})};
     requireValue(Object.hasOwn(allowed,op)&&allowed[op]===method,405,'Unsupported request.');
@@ -69,8 +70,22 @@ export async function handle(req,res,getDb=database,getStore=mediaStore){
       res.setHeader('Set-Cookie',cookie(await stagingLogin(db,input)));
       return send(res,200,{ok:true});
     }
-    if(op==='login'||op==='activate'||op==='requestAccess'){
+    if(op==='login'||op==='activate'||op==='requestAccess'||op==='requestPasswordReset'){
       const ip=String(req.headers['x-vercel-forwarded-for']||req.headers['x-real-ip']||req.socket?.remoteAddress||'unknown').split(',')[0].trim();
+      if(op==='requestPasswordReset'){
+        await limit(db,'reset-ip:'+ip,35);
+        await limit(db,'reset-total',120);
+        await limit(db,'reset-address:'+normalize(input.email),5);
+        const job=await requestPasswordReset(db,input,config);
+        // The visitor gets the same result before the mailer's network work.
+        // The scheduled sender can pick up a job if the immediate wake fails.
+        send(res,200,{ok:true});
+        if(job){
+          if(job.bootstrap)console.info('Queued initial manager password setup');
+          await dispatchInvitation(db,job,{recovery:true});
+        }
+        return;
+      }
       if(op==='requestAccess'){
         // Allow a new-hire class to share restaurant Wi-Fi while limiting
         // both single-source submissions and floods from many addresses.

@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {navigate,useRoute} from './router';
 const SignIn=lazy(()=>import('./sign-in'));
 const Signup=lazy(()=>import('./sign-in').then(module=>({default:module.Signup})));
+const ForgotPassword=lazy(()=>import('./sign-in').then(module=>({default:module.ForgotPassword})));
 const Course=lazy(()=>import('./course'));
 const VideoCourse=lazy(()=>import('./video-course'));
 const LearnerMessages=lazy(()=>import('./learner-messages'));
@@ -59,7 +60,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
    }
    setUser(sessionUser);
  }
- useEffect(()=>{if(route==='import'||route==='signup')return;
+ useEffect(()=>{if(route==='import'||route==='signup'||route==='forgot-password')return;
    const activation=route==='activate'&&(location.hash||sessionStorage.getItem('orientation-setup'));
    if(activation){setUser(null);return}
    openSession().catch(()=>setError('We couldn’t open orientation. Check your connection and try again.'));
@@ -75,6 +76,7 @@ function App({route}:{route:ReturnType<typeof useRoute>['route']}){
  }
  if(route==='import')return <><Header/><ImportCourse call={call}/></>;
  if(route==='signup')return <><Header/><Signup call={call}/></>;
+ if(route==='forgot-password')return <><Header/><ForgotPassword call={call}/></>;
  if(error)return <><Header signOut={user?signOut:undefined}/><main className="account"><h1>Orientation</h1><p role="alert">{error}</p><button onClick={()=>location.reload()}>Try again</button>{user?.manager&&<p><a href={base+'/records'}>Learner records</a></p>}</main></>;
  if(user===null)return <><Header/><SignIn route={route} call={call} activate={()=>navigate(base+'/activate',true)} onSignedIn={openSession}/></>;
  if(user&&route==='owner')return <><Header signOut={signOut}/>{user.manager?<Owner capabilities={user.capabilities} canReviewSignups={user.canReviewSignups}/>:<main className="account"><h1>Not found</h1></main>}</>;

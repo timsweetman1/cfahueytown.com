@@ -18,6 +18,8 @@ function WelcomeMark({manager}:{manager:boolean}){
 export default function SignIn({onSignedIn,activate,call,route}:Props){
   const manager=route==='records'||route==='owner';
   const reviewing=route==='records'&&location.hash==='#requests';
+  const recoverySource=reviewing?'requests':manager?route:'';
+  const recoveryPath='/orientation/forgot-password'+(recoverySource?'?from='+recoverySource:'');
   const [token]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('invite')||
     (route==='activate'&&sessionStorage.getItem('orientation-setup'))||'');
   const missing=route==='activate'&&!token;
@@ -53,9 +55,9 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
       <WelcomeMark manager={manager}/>
       <div>
         <p className="eyebrow">{manager?'Manager access':token?'Account setup':'Team member orientation'}</p>
-        <p className="entry-greeting">{missing?'Missing your setup link?':manager?'Welcome, leaders.':token?'You’re invited.':'Welcome to the team!'}</p>
-        <p className="entry-note" id="entry-note">{token?'Use the email address that received this invitation.':missing?
-          'Open the full link in your setup email. If it expired, ask your manager for a new one. Already set up? Sign in below.':
+        <p className="entry-greeting">{missing?'Missing your setup link?':manager?'Welcome, leaders.':token?'Set your password':'Welcome to the team!'}</p>
+        <p className="entry-note" id="entry-note">{token?'Enter the email address that received this link and choose a new password.':missing?
+          'Open the full link in your setup email or request a fresh link below. Already set up? Sign in here.':
           reviewing?'Use the reviewer account that received the approval email.':
           manager?'Use your manager account to add people, review invitations and follow up on training. First time? Open your personal setup email first.':
           <><strong>New here?</strong> <a href="/orientation/signup">Sign up for orientation</a>. If you already have a setup email, open its link to create your password.</>}</p>
@@ -80,10 +82,59 @@ export default function SignIn({onSignedIn,activate,call,route}:Props){
         {message&&<p role="alert" className="notice">{message}</p>}
         <button className="primary" disabled={busy}>{busy?'Please wait…':token?'Set password and open orientation':'Sign in'}</button>
       </form>
-      <footer>{token||manager?
+      <footer className="entry-account-links">
+        <a href={recoveryPath} onClick={()=>sessionStorage.removeItem('orientation-setup')}>
+          {manager?'Set up or reset your password':token||missing?'Request a fresh password link':'Forgot your password?'}</a>
+        {(token||manager)&&
         <a href="/orientation/start" onClick={()=>sessionStorage.removeItem('orientation-setup')}>
-          {token?'Already have a password? Sign in':'Go to team member orientation'}</a>:
-        'Forgot your password? Ask your manager for a reset email.'}</footer>
+          {token?'Already have a password? Sign in':'Go to team member orientation'}</a>}
+      </footer>
+    </section>
+  </main>;
+}
+
+export function ForgotPassword({call}:{call:Props['call']}){
+  const [email,setEmail]=useState(''),[busy,setBusy]=useState(false),[sent,setSent]=useState(false),[error,setError]=useState('');
+  const heading=useRef<HTMLHeadingElement>(null);
+  const source=new URLSearchParams(location.search).get('from');
+  const manager=source==='requests'||source==='records'||source==='owner';
+  const returnPath=source==='requests'?'/orientation/records#requests':manager?'/orientation/'+source:'/orientation/start';
+  useEffect(()=>{
+    const previous=document.title;
+    document.title='Password help | Chick-fil-A Hueytown';
+    return ()=>{document.title=previous};
+  },[]);
+  useEffect(()=>{if(sent)heading.current?.focus()},[sent]);
+  async function submit(event:React.FormEvent){
+    event.preventDefault();
+    if(busy)return;
+    setBusy(true);setError('');
+    try{
+      await call('requestPasswordReset',{email:email.trim()});
+      setSent(true);
+    }catch{
+      setError('We couldn’t submit your request. Please try again.');
+    }finally{setBusy(false)}
+  }
+  return <main className={'entry'+(manager?' manager-entry':'')}>
+    <section className="entry-intro" aria-label="Account access">
+      <WelcomeMark manager={manager}/>
+      <div>
+        <p className="eyebrow">{manager?'Manager access':'Team member orientation'}</p>
+        <p className="entry-greeting">Password help</p>
+        <p className="entry-note" id="entry-note">Use the email address your restaurant has on file. You can use the same link to set your first password or choose a new one.</p>
+      </div>
+    </section>
+    <section className="entry-form">
+      <h1 ref={heading} tabIndex={-1} aria-describedby={sent?'reset-confirmation':'entry-note'}>{sent?'Check your email':'Set up or reset your password'}</h1>
+      {sent?<p id="reset-confirmation" role="status">If <strong>{email.trim()}</strong> is eligible, you’ll receive a private password link. Open it, enter this email address, and choose your password. Check your spam folder if the message is missing.</p>:
+        <form className="fields" onSubmit={submit}>
+          <label>Email address<input type="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
+            required maxLength={254} value={email} disabled={busy} onChange={e=>setEmail(e.target.value)}/></label>
+          {error&&<p role="alert" className="notice">{error}</p>}
+          <button className="primary" disabled={busy}>{busy?'Sending…':'Email me a password link'}</button>
+        </form>}
+      <footer className="entry-account-links"><a href={returnPath}>Back to sign in</a></footer>
     </section>
   </main>;
 }

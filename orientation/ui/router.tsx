@@ -13,6 +13,7 @@ export function matchRoute(path:string){
   if(normalized===base+'/import')return 'import';
   if(normalized===base+'/activate')return 'activate';
   if(normalized===base+'/signup')return 'signup';
+  if(normalized===base+'/forgot-password')return 'forgot-password';
   return 'start';
 }
 export function navigate(to:string,replace=false){
