@@ -8,6 +8,7 @@ import {digest,normalize,requireValue,validUuid} from './values.js';
 // Restaurant manager accounts designated to review new hire requests. Keep
 // personal mailbox addresses out of the public site source and client bundle.
 const reviewerHashes=new Set([
+  '37be48a56ecbc1391e8938176a42520e17fe3cc3180a70814f0427170fe62b30',
   'b6eb708af8dab7683afec4c8179f9c77ea4639b171e8d98f1bdac9fb83cbda20',
   '2cb40fe2a8a86d901d04c756ca753da156339163e6e360c9bb35665fc7182871',
   '4f182449fdb1251f756b1932890808da0b9b0df2b30a9681fd59c4fba800ed5d'

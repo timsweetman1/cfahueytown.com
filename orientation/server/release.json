@@ -3,6 +3,10 @@
   "importHash": "d37351476b6bbbf29603d4494a0e6d0c45d2cad3896503ca8f40c91304e3fa50",
   "managers": [
     {
+      "addressHash": "37be48a56ecbc1391e8938176a42520e17fe3cc3180a70814f0427170fe62b30",
+      "promotionId": "c7fa7d2a-68c1-4271-a810-3174ddcb2def"
+    },
+    {
       "addressHash": "b6eb708af8dab7683afec4c8179f9c77ea4639b171e8d98f1bdac9fb83cbda20"
     },
     {
