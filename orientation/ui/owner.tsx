@@ -90,7 +90,8 @@ export default function Owner({capabilities=[],canReviewSignups}:{capabilities?:
       </nav>
     </div>
     <nav aria-label="More tools" className="manager-tools">
-      <a href="/orientation/course">My orientation</a>
+      <a className="manager-add" href="/orientation/preview">Preview team orientation</a>
+      <a href="/orientation/course">My assigned course</a>
       {lead&&<a href="/orientation/board">Station board</a>}
       {admin&&<a href="/orientation/admin">Admin</a>}
     </nav>

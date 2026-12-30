@@ -430,6 +430,7 @@ export default function Records({call,canReviewSignups}:{signOut:()=>void;call:S
     <link rel="stylesheet" href={RECORDS_STYLES}/>
     <div className="rec-between">
       <a href="/orientation/owner">Manager home</a>
+      <a href="/orientation/preview">Preview team orientation</a>
       <button className="text-button" disabled={busy} onClick={copyLink} aria-describedby="rec-link-help">Copy sign-in link</button>
     </div>
     <p id="rec-link-help" className="rec-muted">Share this link to sign in or request access. Approved learners receive their own setup email.</p>

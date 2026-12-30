@@ -9,6 +9,7 @@ export function matchRoute(path:string){
   if(normalized===base+'/board')return 'board';
   if(normalized===base+'/assignment')return 'assignment';
   if(normalized===base+'/course')return 'course';
+  if(normalized===base+'/preview')return 'preview';
   if(normalized===base+'/records')return 'records';
   if(normalized===base+'/import')return 'import';
   if(normalized===base+'/activate')return 'activate';

@@ -1,24 +1,27 @@
 import {useLayoutEffect,useEffect,useRef,useState,useImperativeHandle,type Ref} from 'react';
 import {poster,type MediaStep} from './lesson-media';
+import {mediaQuery,type PlayerStorage} from './player-session';
 import {positionKey,pressDirection,slop,tapMs,type Swipe} from './reel-nav';
 export type Playback={pause:()=>void;resume:()=>void};
 type Props={
- controls:Ref<Playback>;cycleKey:string;canAdvance:boolean;onPlayable:()=>void;
+ previewStorage?:PlayerStorage;controls:Ref<Playback>;cycleKey:string;canAdvance:boolean;onPlayable:()=>void;
  src:string;prepared?:HTMLVideoElement;step:MediaStep;version:string;autoPlay:boolean;
  onError:()=>void;onCaptionsError:()=>void;onTranscript:(opener:HTMLElement)=>void;onResume:()=>void;onCue:(text:string)=>void;
  onSwipe?:(direction:Swipe)=>boolean;onEnded:()=>void;onProgress:(fraction:number)=>void;
 };
 export default function ReelPlayer(props:Props){
  const {src,prepared,step,version,autoPlay,onTranscript,onSwipe}=props;
+ const storage=props.previewStorage??sessionStorage;
+ const hints=props.previewStorage??localStorage;
  const surface=useRef<HTMLDivElement>(null);
  const video=useRef<HTMLVideoElement>(null),alive=useRef(true),visible=useRef(true),hold=useRef(false),timer=useRef<ReturnType<typeof setTimeout>>(undefined),flashTimer=useRef<ReturnType<typeof setTimeout>>(undefined),bumpTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
  const drag=useRef<{x:number;y:number;t:number;far:number}|null>(null);
- const [muted,setMuted]=useState(()=>sessionStorage.getItem('orientation-player-sound')!=='on');
- const [chip,setChip]=useState(()=>muted&&!sessionStorage.getItem('orientation-player-hint'));
+ const [muted,setMuted]=useState(()=>storage.getItem('orientation-player-sound')!=='on');
+ const [chip,setChip]=useState(()=>muted&&!storage.getItem('orientation-player-hint'));
  const [held,setHeld]=useState(false),[stopped,setStopped]=useState(false),[flash,setFlash]=useState(false),[bump,setBump]=useState(false),[blocked,setBlocked]=useState(false),[captions,setCaptions]=useState(true),[cue,setCue]=useState(''),[time,setTime]=useState(0);
- const [hint,setHint]=useState(()=>!localStorage.getItem('orientation-stories-hint'));
+ const [hint,setHint]=useState(()=>!hints.getItem('orientation-stories-hint'));
  const dismiss=()=>setHint(false);
- useEffect(()=>{if(onSwipe)localStorage.setItem('orientation-stories-hint','1')},[!!onSwipe]);
+ useEffect(()=>{if(onSwipe)hints.setItem('orientation-stories-hint','1')},[!!onSwipe]);
  const key=positionKey(props.cycleKey,step.step);
  const chapters=step.chapters||[{start:0,title:step.title}];
  const callbacks=useRef(props);callbacks.current=props;
@@ -37,7 +40,7 @@ export default function ReelPlayer(props:Props){
    void play()
   }
  }));
- const save=()=>{const v=video.current;if(v?.readyState&&sessionStorage.getItem('orientation-player-hint'))sessionStorage.setItem(key,String(v.currentTime))};
+ const save=()=>{const v=video.current;if(v?.readyState&&storage.getItem('orientation-player-hint'))storage.setItem(key,String(v.currentTime))};
  async function play(){
   const v=video.current;if(!v||document.hidden||!visible.current)return;
   if(reading.current){reading.current=false;callbacks.current.onResume()}
@@ -52,8 +55,8 @@ export default function ReelPlayer(props:Props){
  }
  function sound(){
   const next=!muted;setMuted(next);if(video.current)video.current.muted=next;
-  sessionStorage.setItem('orientation-player-sound',next?'off':'on');
-  sessionStorage.setItem('orientation-player-hint','1');setChip(false);setFlash(true);
+  storage.setItem('orientation-player-sound',next?'off':'on');
+  storage.setItem('orientation-player-hint','1');setChip(false);setFlash(true);
   clearTimeout(flashTimer.current);flashTimer.current=setTimeout(()=>setFlash(false),700);
  }
  // A middle tap pauses or plays; the mark stays until playback resumes.
@@ -77,14 +80,14 @@ export default function ReelPlayer(props:Props){
  // Adopt the already-authorized, detached element instead of making a
  // second request for a private, non-cacheable video.
  useLayoutEffect(()=>{
-  alive.current=true;sessionStorage.setItem('orientation-player-hint','1');
+  alive.current=true;storage.setItem('orientation-player-hint','1');
   const v=video.current=prepared||document.createElement('video');
   v.preload='metadata';v.playsInline=true;v.poster=poster;v.muted=muted;
   const track=document.createElement('track');
   track.kind='captions';track.srclang='en';track.label='English';track.default=true;
-  track.src='/orientation/service/media?version='+encodeURIComponent(version)+'&step='+step.step+'&kind=captions';
+  track.src=mediaQuery(version,step.step,!!props.previewStorage)+'captions';
   v.append(track);
-  const saved=Number(sessionStorage.getItem(key));
+  const saved=Number(storage.getItem(key));
   const metadata=()=>{
    const at=Math.min(Math.max(0,saved-2),Math.max(0,v.duration-0.1));
    if(at)v.currentTime=at;
